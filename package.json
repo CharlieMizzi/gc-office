@@ -1,0 +1,10 @@
+{
+  "name": "gc-office",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "GC Projects Office: shared office app with a small Vercel backend",
+  "dependencies": {
+    "@upstash/redis": "^1.0.0"
+  }
+}
