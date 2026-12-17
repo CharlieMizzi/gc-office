@@ -1,14 +1,17 @@
 // GC Projects Office — shared team data, one record per Redis hash field.
 // Served at /api/office.
 //
-// The client hashes (team email + ":" + team password) into a 64-hex account
-// id and sends it as the X-Account header; the raw password never reaches
-// the server. Everyone on the team signs in with the same pair.
-//   GET                                  -> { data: { <col>: [records] }, at }
-//   POST { col, id, data }               -> stores one record
-//   POST { col, id, delete: true }       -> removes one record
+// Two logins, set as Vercel environment variables (never stored in the code):
+//   OFFICE_FULL_PASSWORD   full access: the owner and accounts. Sees everything.
+//   OFFICE_STAFF_PASSWORD  everyone else. Never receives bookkeeping, budgets or
+//                          any euro amount: the server strips them before sending.
+// The client sends the password in the X-Office-Key header (HTTPS only).
+//   GET                              -> { role, data: { <col>: [records] }, at }
+//   POST { col, id, data }           -> stores one record
+//   POST { col, id, delete: true }   -> removes one record
 // Records are stored one per field, so two people saving different records
 // at the same time never overwrite each other.
+import { timingSafeEqual, createHash } from 'node:crypto';
 import { Redis } from '@upstash/redis';
 
 // Find the Redis REST URL/token however the database was connected
@@ -31,45 +34,70 @@ async function readBody(req) {
 }
 
 const OFFICE_COLS = ['projects', 'people', 'txns', 'field', 'mgmt', 'logs', 'materials', 'budget', 'suppliers'];
+// Full access only: whole collections, and money fields inside shared ones.
+const FULL_ONLY_COLS = ['txns', 'budget'];
+const MONEY_FIELDS = { projects: ['value'], people: ['rate'], materials: ['cost'] };
 const MAX_RECORD = 64 * 1024;
-const key = (acct, col) => `office:${acct}:${col}`;
-const acctId = (v) => (/^[a-f0-9]{64}$/.test(String(v || '').trim()) ? String(v).trim() : null);
+const key = (col) => `office:${col}`;
 const recId = (v) => (/^[A-Za-z0-9_-]{1,64}$/.test(String(v || '')) ? String(v) : null);
+
+const digest = (v) => createHash('sha256').update(String(v)).digest();
+const same = (a, b) => !!a && !!b && timingSafeEqual(digest(a), digest(b));
+function roleOf(req) {
+  const given = String(req.headers['x-office-key'] || '');
+  if (same(given, process.env.OFFICE_FULL_PASSWORD)) return 'full';
+  if (same(given, process.env.OFFICE_STAFF_PASSWORD)) return 'staff';
+  return null;
+}
+const parse = (v) => { try { const r = typeof v === 'string' ? JSON.parse(v) : v; return r && typeof r === 'object' ? r : null; } catch { return null; } };
+function strip(col, rec) {
+  const out = { ...rec };
+  for (const f of MONEY_FIELDS[col] || []) delete out[f];
+  return out;
+}
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
-  const q = req.query || {};
+  if (!process.env.OFFICE_FULL_PASSWORD || !process.env.OFFICE_STAFF_PASSWORD)
+    return res.status(503).json({ error: 'Set OFFICE_FULL_PASSWORD and OFFICE_STAFF_PASSWORD in Vercel' });
+  const role = roleOf(req);
+  if (!role) return res.status(401).json({ error: 'Wrong password' });
   try {
     if (req.method === 'GET') {
-      const acct = acctId(req.headers['x-account'] || q.acct);
-      if (!acct) return res.status(401).json({ error: 'Bad account' });
-      const hashes = await Promise.all(OFFICE_COLS.map((c) => kv.hgetall(key(acct, c))));
+      const cols = role === 'full' ? OFFICE_COLS : OFFICE_COLS.filter((c) => !FULL_ONLY_COLS.includes(c));
+      const hashes = await Promise.all(cols.map((c) => kv.hgetall(key(c))));
       const data = {};
-      OFFICE_COLS.forEach((c, i) => {
+      cols.forEach((c, i) => {
         data[c] = Object.entries(hashes[i] || {}).map(([id, v]) => {
-          try { const r = typeof v === 'string' ? JSON.parse(v) : v; return r && typeof r === 'object' ? { ...r, id } : null; }
-          catch { return null; }
+          const r = parse(v);
+          return r ? { ...(role === 'full' ? r : strip(c, r)), id } : null;
         }).filter(Boolean);
       });
-      return res.status(200).json({ data, at: Date.now() });
+      return res.status(200).json({ role, data, at: Date.now() });
     }
 
     if (req.method === 'POST' || req.method === 'PUT') {
       const body = await readBody(req);
-      const acct = acctId(req.headers['x-account'] || body.acct);
-      if (!acct) return res.status(401).json({ error: 'Bad account' });
       const col = OFFICE_COLS.includes(body.col) ? body.col : null;
       const id = recId(body.id);
       if (!col || !id) return res.status(400).json({ error: 'Bad record' });
+      if (role !== 'full' && FULL_ONLY_COLS.includes(col)) return res.status(403).json({ error: 'Full access only' });
       if (body.delete) {
-        await kv.hdel(key(acct, col), id);
+        await kv.hdel(key(col), id);
         return res.status(200).json({ ok: true });
       }
       const data = body.data;
       if (!data || typeof data !== 'object' || Array.isArray(data)) return res.status(400).json({ error: 'Missing data' });
-      const json = JSON.stringify(data);
+      let rec = data;
+      if (role !== 'full' && MONEY_FIELDS[col]) {
+        // Staff never send money fields; keep whatever full access stored.
+        const old = parse(await kv.hget(key(col), id)) || {};
+        rec = strip(col, data);
+        for (const f of MONEY_FIELDS[col]) if (old[f] !== undefined) rec[f] = old[f];
+      }
+      const json = JSON.stringify(rec);
       if (json.length > MAX_RECORD) return res.status(413).json({ error: 'Too large' });
-      await kv.hset(key(acct, col), { [id]: json });
+      await kv.hset(key(col), { [id]: json });
       return res.status(200).json({ ok: true, at: Date.now() });
     }
 

@@ -67,11 +67,13 @@ const S={
   f:[['code','Code','text'],['name','Project name','text',1],['client','Client','text'],['site','Site address','text'],['status','Status','select',0,PROJ_STATUS],['start','Start','date'],['end','Target finish','date'],['value','Contract value €','money'],['notes','Scope and notes','textarea']],
   cols:['code','name','client','site','status','start','end',{k:'value',l:'Contract €',n:1,v:r=>num(r.value),fmt:eur}],
   def:()=>({status:'Active'})},
- people:{t:'People',one:'person',c:'var(--mute)',sub:'Workers and managers. Hourly cost is used to work out labour cost per project.',
+ people:{t:'People',one:'person',c:'var(--mute)',sub:'Workers and managers.',
   f:[['name','Name','text',1],['role','Role','select',1,['Field worker','Management','Office']],['trade','Trade','text'],['rate','Hourly cost €','money'],['phone','Phone','text'],['active','Status','select',0,['Active','Inactive']]],
   cols:['name','role','trade','phone',{k:'rate',l:'Hourly €',n:1,v:r=>num(r.rate),fmt:eur},'active'],
   def:()=>({role:'Field worker',active:'Active'})}
 };
+const FULL=()=>acct?.role==='full';
+const tabs=()=>TABS.filter(t=>FULL()||!['txns','budget'].includes(t[0]));
 const TABS=[['overview','Overview','var(--blue)'],['projects','Projects'],['txns','Bookkeeping'],['field','Field time'],['mgmt','Management time'],['logs','Site log'],['materials','Materials & tools'],['budget','Budgets'],['suppliers','Suppliers'],['people','People']];
 
 /* ---------- state ---------- */
@@ -93,8 +95,8 @@ function costs(pid){
  const cost=exp+lab;return{c,b,rev,exp,lab,cost,bud,fh,mh,margin:rev-cost}}
 
 /* ---------- render ---------- */
-function view(){const v=(location.hash||'').slice(1);return TABS.some(t=>t[0]===v)?v:'overview'}
-function renderNav(){const v=view();$('nav').innerHTML=TABS.map(([k,l])=>`<a href="#${k}" class="${k===v?'on':''}" style="--c:${k==='overview'?'var(--blue)':S[k].c}">${l}</a>`).join('');
+function view(){const v=(location.hash||'').slice(1);return tabs().some(t=>t[0]===v)?v:'overview'}
+function renderNav(){const v=view();$('nav').innerHTML=tabs().map(([k,l])=>`<a href="#${k}" class="${k===v?'on':''}" style="--c:${k==='overview'?'var(--blue)':S[k].c}">${l}</a>`).join('');
  const o=['<option value="">All projects</option>',...rows('projects').sort((a,b)=>String(a.code||a.name).localeCompare(b.code||b.name)).map(p=>`<option value="${esc(p._id)}" ${p._id===ui.pf?'selected':''}>${esc(pname(p._id))}${p.status==='Complete'?' (complete)':''}</option>`)];$('pf').innerHTML=o.join('')}
 function render(){renderNav();const v=view();document.body.classList.toggle('amber',v!=='overview'&&S[v].c==='var(--amber)');document.documentElement.style.setProperty('--c',v==='overview'?'var(--blue)':S[v].c);
  $('main').innerHTML=v==='overview'?overview():(v==='budget'?budgetView():'')+table(v);
@@ -105,7 +107,7 @@ function table(k){const s=S[k];const hasDate=s.f.some(f=>f[2]==='date');const ha
  const dk=s.f.find(f=>f[2]==='date')?.[0];
  if(dk&&ui.from)list=list.filter(r=>(r[dk]||'')>=ui.from);if(dk&&ui.to)list=list.filter(r=>(r[dk]||'')<=ui.to);
  if(ui.q){const q=ui.q.toLowerCase();list=list.filter(r=>s.f.some(f=>{const v=f[2]==='project'?pname(r[f[0]]):f[2]==='person'?person(r[f[0]]):r[f[0]];return String(v??'').toLowerCase().includes(q)}))}
- const cols=s.cols.map(c=>typeof c==='string'?{k:c,l:field(k,c)[1].replace(' €',''),f:1}:c);
+ const cols=s.cols.map(c=>typeof c==='string'?{k:c,l:field(k,c)[1].replace(' €',''),f:1}:c).filter(c=>FULL()||!(c.fmt===eur||field(k,c.k)?.[2]==='money'));
  const st=ui.sort[k]||{k:cols[0].k,d:dk===cols[0].k||cols[0].k==='needed'?-1:1};
  const sc=cols.find(c=>c.k===st.k)||cols[0];const val=r=>sc.v?sc.v(r):(field(k,sc.k)?.[2]==='project'?pname(r[sc.k]):field(k,sc.k)?.[2]==='person'?person(r[sc.k]):r[sc.k]??'');
  list.sort((a,b)=>{const x=val(a),y=val(b);return (typeof x==='number'?x-y:String(x).localeCompare(String(y)))*st.d});
@@ -125,7 +127,7 @@ function table(k){const s=S[k];const hasDate=s.f.some(f=>f[2]==='date');const ha
  ${sums.some(x=>x!=null)?`<tfoot><tr>${cols.map((c,i)=>`<td class="${c.n?'n':''}">${i===0?list.length+(list.length===1?' row':' rows'):sums[i]!=null?esc(c.fmt(sums[i])):''}</td>`).join('')}</tr></tfoot>`:''}</table></div>`
  :`<div class="empty">${loaded[k]?`Nothing here yet${ui.q||ui.from||ui.to||ui.pf?' for this filter':''}. Use “Add ${s.one}” to start.`:'Loading…'}</div>`}`}
 
-function overview(){const pid=ui.pf;const C=costs(pid);const t=today(),w=addDays(t,7);
+function overview(){if(!FULL())return staffOverview();const pid=ui.pf;const C=costs(pid);const t=today(),w=addDays(t,7);
  const issues=rows('logs').filter(r=>inPf(r)&&r.status!=='Resolved'&&(r.type==='Issue'||r.type==='Health & safety'||r.priority==='High'));
  const due=rows('materials').filter(r=>inPf(r)&&r.needed&&r.needed<=w&&!['Delivered','On site','Returned'].includes(r.status)).sort((a,b)=>a.needed.localeCompare(b.needed));
  const todayLog=rows('field').filter(r=>r.date===t&&inPf(r));
@@ -138,6 +140,21 @@ function overview(){const pid=ui.pf;const C=costs(pid);const t=today(),w=addDays
  <div class="kpi" style="--k:var(--amber)"><b>${C.bud?Math.round(used)+'%':'–'}</b><span>${C.bud?'of '+eur(C.bud)+' budget used':'No budget set yet'}</span></div>
  <div class="kpi" style="--k:var(--amber)"><b>${h(C.fh)} h</b><span>Field hours · ${h(C.mh)} h management</span></div></div>
  <div class="cols2"><section><h2>Budget vs actual by project</h2>${projs.length?`<div class="bars">${projs.map(p=>{const c=costs(p._id);const pc=c.bud?c.cost/c.bud*100:0;return `<div class="brow"><a href="#budget" data-pf="${esc(p._id)}" style="color:inherit">${esc(pname(p._id))}</a><div class="track"><div class="fill ${pc>100?'over':pc>85?'warn':''}" style="width:${Math.min(100,pc)}%"></div></div><span class="note">${eur(c.cost)} / ${c.bud?eur(c.bud):'no budget'}</span></div>`}).join('')}</div>`:`<div class="empty">${loaded.projects?'Add a project to see it here.':'Loading…'}</div>`}
+ <h2>On site today</h2>${todayLog.length?`<table class="stack"><thead><tr><th>Worker</th><th>Project</th><th>In</th><th>Out</th></tr></thead><tbody>${todayLog.map(r=>`<tr data-k="field" data-id="${esc(r._id)}"><td>${esc(person(r.person))}</td><td>${esc(pname(r.project))}</td><td>${esc(r.tin)}</td><td>${esc(r.tout)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">No field time recorded for today yet.</div>'}</section>
+ <section><h2>Open issues</h2>${issues.length?`<table class="stack"><thead><tr><th>Date</th><th>Project</th><th>Issue</th><th>Status</th></tr></thead><tbody>${issues.map(r=>`<tr data-k="logs" data-id="${esc(r._id)}"><td>${esc(fdate(r.date))}</td><td>${esc(pname(r.project))}</td><td>${esc(r.title)}</td><td>${show('logs','status',r)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">No open issues.</div>'}
+ <h2>Materials and tools due this week</h2>${due.length?`<table class="stack"><thead><tr><th>Needed</th><th>Project</th><th>Item</th><th>Status</th></tr></thead><tbody>${due.map(r=>`<tr data-k="materials" data-id="${esc(r._id)}"><td>${esc(fdate(r.needed))}${r.needed<t?' <span class="tag r">late</span>':''}</td><td>${esc(pname(r.project))}</td><td>${esc(r.item)}</td><td>${show('materials','status',r)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">Nothing due in the next 7 days.</div>'}</section></div>`}
+
+function staffOverview(){const pid=ui.pf;const C=costs(pid);const t=today(),w=addDays(t,7);
+ const issues=rows('logs').filter(r=>inPf(r)&&r.status!=='Resolved'&&(r.type==='Issue'||r.type==='Health & safety'||r.priority==='High'));
+ const due=rows('materials').filter(r=>inPf(r)&&r.needed&&r.needed<=w&&!['Delivered','On site','Returned'].includes(r.status)).sort((a,b)=>a.needed.localeCompare(b.needed));
+ const todayLog=rows('field').filter(r=>r.date===t&&inPf(r));
+ const projs=rows('projects').filter(p=>(!pid||p._id===pid)&&p.status!=='Complete');
+ return `<h1>${pid?esc(pname(pid)):'All projects at a glance'}</h1><p class="sub">Today's site activity, open issues and what's due.</p>
+ <div class="kpis"><div class="kpi" style="--k:var(--blue)"><b>${projs.length}</b><span>Live projects</span></div>
+ <div class="kpi" style="--k:var(--amber)"><b>${todayLog.length}</b><span>Workers logged today</span></div>
+ <div class="kpi" style="--k:var(--red)"><b>${issues.length}</b><span>Open issues</span></div>
+ <div class="kpi" style="--k:var(--amber)"><b>${h(C.fh)} h</b><span>Field hours · ${h(C.mh)} h management</span></div></div>
+ <div class="cols2"><section><h2>Live projects</h2>${projs.length?`<table class="stack"><thead><tr><th>Project</th><th>Client</th><th>Status</th><th>Target finish</th></tr></thead><tbody>${projs.map(p=>`<tr data-k="projects" data-id="${esc(p._id)}"><td>${esc(pname(p._id))}</td><td>${esc(p.client)}</td><td>${show('projects','status',p)}</td><td>${esc(fdate(p.end))}</td></tr>`).join('')}</tbody></table>`:`<div class="empty">${loaded.projects?'No live projects.':'Loading…'}</div>`}
  <h2>On site today</h2>${todayLog.length?`<table class="stack"><thead><tr><th>Worker</th><th>Project</th><th>In</th><th>Out</th></tr></thead><tbody>${todayLog.map(r=>`<tr data-k="field" data-id="${esc(r._id)}"><td>${esc(person(r.person))}</td><td>${esc(pname(r.project))}</td><td>${esc(r.tin)}</td><td>${esc(r.tout)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">No field time recorded for today yet.</div>'}</section>
  <section><h2>Open issues</h2>${issues.length?`<table class="stack"><thead><tr><th>Date</th><th>Project</th><th>Issue</th><th>Status</th></tr></thead><tbody>${issues.map(r=>`<tr data-k="logs" data-id="${esc(r._id)}"><td>${esc(fdate(r.date))}</td><td>${esc(pname(r.project))}</td><td>${esc(r.title)}</td><td>${show('logs','status',r)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">No open issues.</div>'}
  <h2>Materials and tools due this week</h2>${due.length?`<table class="stack"><thead><tr><th>Needed</th><th>Project</th><th>Item</th><th>Status</th></tr></thead><tbody>${due.map(r=>`<tr data-k="materials" data-id="${esc(r._id)}"><td>${esc(fdate(r.needed))}${r.needed<t?' <span class="tag r">late</span>':''}</td><td>${esc(pname(r.project))}</td><td>${esc(r.item)}</td><td>${show('materials','status',r)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">Nothing due in the next 7 days.</div>'}</section></div>`}
@@ -161,15 +178,15 @@ function openForm(k,id,draft){const s=S[k];const r=draft||(id?D[k].get(id):{...s
  ui.modal={k,id};document.body.classList.toggle('amber',s.c==='var(--amber)');document.documentElement.style.setProperty('--c',s.c);
  const empty=(t,l)=>!rows(t).length?`<p class="note">No ${l} yet: add them on the ${S[t].t} page first.</p>`:'';
  $('card').innerHTML=`<h3>${id?'Edit':'Add'} ${s.one}</h3>${id&&r.createdBy?`<p class="note">Added by ${esc(r.createdBy)}${r.updatedBy&&r.updated!==r.created?', last changed by '+esc(r.updatedBy):''}</p>`:''}${s.f.some(f=>f[2]==='project')?empty('projects','projects'):''}${s.f.some(f=>f[2]==='person')?empty('people','people'):''}
- <form id="frm" novalidate><div class="grid">${s.f.map(f=>input(k,f,r[f[0]]??'')).join('')}</div><datalist id="sl">${rows('suppliers').map(x=>`<option value="${esc(x.name)}">`).join('')}</datalist>
+ <form id="frm" novalidate><div class="grid">${s.f.filter(f=>FULL()||f[2]!=='money').map(f=>input(k,f,r[f[0]]??'')).join('')}</div><datalist id="sl">${rows('suppliers').map(x=>`<option value="${esc(x.name)}">`).join('')}</datalist>
  <div class="calc" id="calc"></div>
  <div class="acts"><button class="btn p" type="submit" ${canWrite?'':'disabled'}>Save</button><button class="btn" type="button" id="cancel">Cancel</button>${id?`<button class="btn sp" type="button" id="del" ${canWrite?'':'disabled'}>Delete</button>`:''}</div></form>`;
  $('dlg').classList.add('open');calc();setTimeout(()=>$('card').querySelector('input,select,textarea')?.focus(),30)}
 function readForm(){const {k}=ui.modal;const o={};for(const f of S[k].f){const e=$('f_'+f[0]);if(!e)continue;let v=e.value.trim();if((f[2]==='money'||f[2]==='number')&&v!=='')v=num(v);o[f[0]]=v}return o}
 function calc(){if(!ui.modal)return;const {k}=ui.modal;const o=readForm();let t='';
- if(k==='field'){const x=fieldHrs(o);t=`${h(x)} hours${o.person&&rate(o.person)?' · '+eur(x*rate(o.person))+' labour cost':''}`}
+ if(k==='field'){const x=fieldHrs(o);t=`${h(x)} hours${FULL()&&o.person&&rate(o.person)?' · '+eur(x*rate(o.person))+' labour cost':''}`}
  if(k==='txns')t=`Total incl. VAT: ${eur(tot(o))}`;
- if(k==='mgmt'&&o.person&&rate(o.person))t=`${eur(num(o.hours)*rate(o.person))} labour cost`;
+ if(k==='mgmt'&&FULL()&&o.person&&rate(o.person))t=`${eur(num(o.hours)*rate(o.person))} labour cost`;
  $('calc').textContent=t}
 function closeForm(){ui.modal=null;$('dlg').classList.remove('open');render()}
 async function save(e){e.preventDefault();const {k,id}=ui.modal;const o=readForm();
@@ -187,9 +204,9 @@ function fail(err){toast(err?.status===413?'That record is too large to save.':e
 /* ---------- CSV ---------- */
 function csv(k){const s=S[k];const list=rows(k).filter(r=>!s.f.some(f=>f[2]==='project')||inPf(r));
  const cell=v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
- const head=s.f.map(f=>f[1]);const extra=k==='field'?['Hours','Cost €']:k==='txns'?['Total €']:[];
+ const fs=s.f.filter(f=>FULL()||f[2]!=='money');const head=fs.map(f=>f[1]);const extra=k==='field'?(FULL()?['Hours','Cost €']:['Hours']):k==='txns'?['Total €']:[];
  const lines=[[...head,...extra].map(cell).join(',')];
- for(const r of list){const vals=s.f.map(f=>f[2]==='project'?pname(r[f[0]]):f[2]==='person'?person(r[f[0]]):r[f[0]]);if(k==='field')vals.push(h(fieldHrs(r)),(fieldHrs(r)*rate(r.person)).toFixed(2));if(k==='txns')vals.push(tot(r).toFixed(2));lines.push(vals.map(cell).join(','))}
+ for(const r of list){const vals=fs.map(f=>f[2]==='project'?pname(r[f[0]]):f[2]==='person'?person(r[f[0]]):r[f[0]]);if(k==='field'){vals.push(h(fieldHrs(r)));if(FULL())vals.push((fieldHrs(r)*rate(r.person)).toFixed(2))}if(k==='txns')vals.push(tot(r).toFixed(2));lines.push(vals.map(cell).join(','))}
  const text=lines.join('\n');const name=`${s.t.replace(/\W+/g,'-').toLowerCase()}-${today()}.csv`;
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+text],{type:'text/csv'}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
 
@@ -208,37 +225,42 @@ $('card').addEventListener('click',e=>{if(e.target.id==='cancel')closeForm();if(
 $('dlg').addEventListener('click',e=>{if(e.target.id==='dlg')closeForm()});
 addEventListener('keydown',e=>{if(e.key==='Escape'&&ui.modal)closeForm()});
 
-/* ---------- team sign-in and sync ---------- */
-/* Everyone on the team signs in with the same team email and password.
-   They are hashed on this device into an account id (the raw password never
-   leaves the device), and records are stored under that id on the server. */
+/* ---------- sign-in and sync ---------- */
+/* Two passwords, set in Vercel: full access (owner and accounts) and staff.
+   The server decides what each sees; staff never receive bookkeeping,
+   budgets or euro amounts. */
 const API='/api/office';
 const ACCT_KEY='gcOffice.acct',CACHE_KEY='gcOffice.cache';
 let acct=null;try{acct=JSON.parse(localStorage.getItem(ACCT_KEY))}catch(e){}
 function newId(){return Date.now().toString(36)+Math.random().toString(36).slice(2,8)}
-async function sha256Hex(str){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(str));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 function setSync(st,msg){const e=$('sync');if(!e)return;e.className=st||'';e.querySelector('span').textContent=msg}
-async function api(body){const r=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json','X-Account':acct.id},body:JSON.stringify(body)});if(!r.ok){const e=new Error('http '+r.status);e.status=r.status;throw e}return r.json()}
-function cache(){try{const o={};for(const k in S)o[k]=[...D[k].entries()];localStorage.setItem(CACHE_KEY,JSON.stringify({id:acct.id,o}))}catch(e){}}
-function fromCache(){try{const c=JSON.parse(localStorage.getItem(CACHE_KEY));if(c?.id!==acct.id)return;for(const k in S){D[k]=new Map(c.o[k]||[]);loaded[k]=true}}catch(e){}}
+async function api(body){const r=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json','X-Office-Key':acct.key},body:JSON.stringify(body)});if(!r.ok){const e=new Error('http '+r.status);e.status=r.status;throw e}return r.json()}
+function cache(){try{const o={};for(const k in S)o[k]=[...D[k].entries()];localStorage.setItem(CACHE_KEY,JSON.stringify({role:acct.role,o}))}catch(e){}}
+function fromCache(){try{const c=JSON.parse(localStorage.getItem(CACHE_KEY));if(c?.role!==acct.role)return;for(const k in S){D[k]=new Map(c.o[k]||[]);loaded[k]=true}}catch(e){}}
 let pulling=false;
 async function pull(){if(!acct||pulling)return;pulling=true;setSync('busy','Syncing…');
- try{const r=await fetch(API,{headers:{'X-Account':acct.id}});if(!r.ok)throw Object.assign(new Error(),{status:r.status});const j=await r.json();
+ try{const r=await fetch(API,{headers:{'X-Office-Key':acct.key}});if(!r.ok)throw Object.assign(new Error(),{status:r.status});const j=await r.json();
+  if(j.role!==acct.role){acct.role=j.role;try{localStorage.setItem(ACCT_KEY,JSON.stringify(acct))}catch(x){}for(const k in S)D[k]=new Map()}
   for(const k in S){const m=new Map();for(const rec of j.data?.[k]||[]){const {id,...rest}=rec;m.set(id,rest)}D[k]=m;loaded[k]=true}
   cache();setSync('','Synced '+new Date().toLocaleTimeString('en-MT',{hour:'2-digit',minute:'2-digit'}));if(!ui.modal)render()}
- catch(e){setSync('err',e.status===401?'Sign-in rejected':'Offline: showing saved copy')}
+ catch(e){if(e.status===401){try{localStorage.removeItem(ACCT_KEY);localStorage.removeItem(CACHE_KEY)}catch(x){}location.reload();return}setSync('err',e.status===503?'Server not set up yet':'Offline: showing saved copy')}
  finally{pulling=false}}
-function login(){document.body.innerHTML=`<div class="login"><form class="card" id="lf" novalidate><img src="./icons/logo-mark.png" alt=""><h3>GC Projects Office</h3><p>Sign in with the team email and team password. Everyone in the office uses the same pair, so you all see the same records.</p>
- <div class="grid"><label class="w">Team email<input id="le" type="email" autocomplete="username" required></label><label class="w">Team password<input id="lp" type="password" autocomplete="current-password" required></label><label class="w">Your name (shown on records you add)<input id="ln" autocomplete="name" required></label></div>
+function login(){document.body.innerHTML=`<div class="login"><form class="card" id="lf" novalidate><img src="./icons/logo-mark.png" alt=""><h3>GC Projects Office</h3><p>Sign in with the office password you were given.</p>
+ <div class="grid"><label class="w">Your name (shown on records you add)<input id="ln" autocomplete="name" required></label><label class="w">Password<input id="lp" type="password" autocomplete="current-password" required></label></div>
  <p class="err" id="lerr"></p><div class="acts"><button class="btn p" type="submit">Sign in</button></div></form></div>`;
- $('lf').addEventListener('submit',async e=>{e.preventDefault();const email=$('le').value.trim().toLowerCase(),pw=$('lp').value,name=$('ln').value.trim();
-  if(!email||!pw||!name){$('lerr').textContent='Fill in all three fields.';return}
-  if(!crypto.subtle){$('lerr').textContent='Sign-in needs the secure (https) site.';return}
-  acct={id:await sha256Hex(email+':'+pw),email,name};try{localStorage.setItem(ACCT_KEY,JSON.stringify(acct))}catch(x){}location.reload()})}
+ $('lf').addEventListener('submit',async e=>{e.preventDefault();const key=$('lp').value,name=$('ln').value.trim();
+  if(!key||!name){$('lerr').textContent='Fill in your name and the password.';return}
+  $('lerr').textContent='';
+  try{const r=await fetch(API,{headers:{'X-Office-Key':key}});
+   if(r.status===401){$('lerr').textContent='That password is not right.';return}
+   if(r.status===503){$('lerr').textContent='The app is not set up yet: the passwords still need adding in Vercel.';return}
+   if(!r.ok)throw 0;const j=await r.json();
+   acct={key,name,role:j.role};try{localStorage.setItem(ACCT_KEY,JSON.stringify(acct))}catch(x){}location.reload()}
+  catch(x){$('lerr').textContent='Could not reach the server. Check your internet connection.'}})}
 function signOut(){if(!confirm('Sign out on this device?'))return;try{localStorage.removeItem(ACCT_KEY);localStorage.removeItem(CACHE_KEY)}catch(e){}location.reload()}
 
-if(!acct?.id){login()}else{
- $('who').textContent=acct.name+' · '+acct.email;$('out').addEventListener('click',signOut);
+if(!acct?.key){login()}else{
+ $('who').textContent=acct.name+(FULL()?' · full access':'');$('out').addEventListener('click',signOut);
  fromCache();render();pull();
  setInterval(()=>{if(document.visibilityState==='visible')pull()},30000);
  addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pull()});
