@@ -1,17 +1,23 @@
 // GC Projects Office — shared team data, one record per Redis hash field.
 // Served at /api/office.
 //
-// Two logins, set as Vercel environment variables (never stored in the code):
-//   OFFICE_FULL_PASSWORD   full access: the owner and accounts. Sees everything.
-//   OFFICE_STAFF_PASSWORD  everyone else. Never receives bookkeeping, budgets or
-//                          any euro amount: the server strips them before sending.
+// Two logins:
+//   full   the owner and accounts. Sees everything.
+//   staff  everyone else. Never receives bookkeeping, budgets or any euro
+//          amount: the server strips them before sending.
+// The two passwords are chosen in the app the first time it opens (stored in
+// Redis as salted scrypt hashes) and the full login can change them later.
+// OFFICE_FULL_PASSWORD / OFFICE_STAFF_PASSWORD environment variables, if set,
+// take precedence.
+//   POST { setup: { full, staff } }  -> first run only: sets both passwords
+//   POST { passwords: { full, staff } } (full login) -> changes them
 // The client sends the password in the X-Office-Key header (HTTPS only).
 //   GET                              -> { role, data: { <col>: [records] }, at }
 //   POST { col, id, data }           -> stores one record
 //   POST { col, id, delete: true }   -> removes one record
 // Records are stored one per field, so two people saving different records
 // at the same time never overwrite each other.
-import { timingSafeEqual, createHash } from 'node:crypto';
+import { timingSafeEqual, createHash, scryptSync, randomBytes } from 'node:crypto';
 import { Redis } from '@upstash/redis';
 
 // Find the Redis REST URL/token however the database was connected
@@ -43,10 +49,23 @@ const recId = (v) => (/^[A-Za-z0-9_-]{1,64}$/.test(String(v || '')) ? String(v) 
 
 const digest = (v) => createHash('sha256').update(String(v)).digest();
 const same = (a, b) => !!a && !!b && timingSafeEqual(digest(a), digest(b));
-function roleOf(req) {
+const CONFIG = 'office:config';
+const hashPw = (pw, salt) => scryptSync(String(pw), salt, 32).toString('hex');
+const sealed = (pw) => { const salt = randomBytes(16).toString('hex'); return { salt, hash: hashPw(pw, salt) }; };
+const matches = (pw, rec) => !!pw && !!rec && rec.salt && timingSafeEqual(Buffer.from(hashPw(pw, rec.salt), 'hex'), Buffer.from(rec.hash, 'hex'));
+const goodPw = (v) => typeof v === 'string' && v.length >= 8 && v.length <= 200;
+async function roleOf(req) {
   const given = String(req.headers['x-office-key'] || '');
-  if (same(given, process.env.OFFICE_FULL_PASSWORD)) return 'full';
-  if (same(given, process.env.OFFICE_STAFF_PASSWORD)) return 'staff';
+  const env = process.env;
+  if (env.OFFICE_FULL_PASSWORD && env.OFFICE_STAFF_PASSWORD) {
+    if (same(given, env.OFFICE_FULL_PASSWORD)) return 'full';
+    if (same(given, env.OFFICE_STAFF_PASSWORD)) return 'staff';
+    return null;
+  }
+  const cfg = parse(await kv.get(CONFIG));
+  if (!cfg) return 'setup';
+  if (matches(given, cfg.full)) return 'full';
+  if (matches(given, cfg.staff)) return 'staff';
   return null;
 }
 const parse = (v) => { try { const r = typeof v === 'string' ? JSON.parse(v) : v; return r && typeof r === 'object' ? r : null; } catch { return null; } };
@@ -58,11 +77,18 @@ function strip(col, rec) {
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
-  if (!process.env.OFFICE_FULL_PASSWORD || !process.env.OFFICE_STAFF_PASSWORD)
-    return res.status(503).json({ error: 'Set OFFICE_FULL_PASSWORD and OFFICE_STAFF_PASSWORD in Vercel' });
-  const role = roleOf(req);
-  if (!role) return res.status(401).json({ error: 'Wrong password' });
   try {
+    const role = await roleOf(req);
+    if (role === 'setup') {
+      // First run: nobody has chosen the passwords yet.
+      if (req.method !== 'POST') return res.status(503).json({ setup: true });
+      const body = await readBody(req);
+      const p = body.setup || {};
+      if (!goodPw(p.full) || !goodPw(p.staff) || p.full === p.staff) return res.status(400).json({ error: 'Two different passwords of 8+ characters' });
+      await kv.set(CONFIG, JSON.stringify({ full: sealed(p.full), staff: sealed(p.staff), at: Date.now() }));
+      return res.status(200).json({ ok: true });
+    }
+    if (!role) return res.status(401).json({ error: 'Wrong password' });
     if (req.method === 'GET') {
       const cols = role === 'full' ? OFFICE_COLS : OFFICE_COLS.filter((c) => !FULL_ONLY_COLS.includes(c));
       const hashes = await Promise.all(cols.map((c) => kv.hgetall(key(c))));
@@ -78,6 +104,14 @@ export default async function handler(req, res) {
 
     if (req.method === 'POST' || req.method === 'PUT') {
       const body = await readBody(req);
+      if (body.passwords) {
+        if (role !== 'full') return res.status(403).json({ error: 'Full access only' });
+        if (process.env.OFFICE_FULL_PASSWORD) return res.status(409).json({ error: 'Passwords are set in Vercel' });
+        const p = body.passwords;
+        if (!goodPw(p.full) || !goodPw(p.staff) || p.full === p.staff) return res.status(400).json({ error: 'Two different passwords of 8+ characters' });
+        await kv.set(CONFIG, JSON.stringify({ full: sealed(p.full), staff: sealed(p.staff), at: Date.now() }));
+        return res.status(200).json({ ok: true });
+      }
       const col = OFFICE_COLS.includes(body.col) ? body.col : null;
       const id = recId(body.id);
       if (!col || !id) return res.status(400).json({ error: 'Bad record' });

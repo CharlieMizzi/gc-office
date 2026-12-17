@@ -183,13 +183,13 @@ function openForm(k,id,draft){const s=S[k];const r=draft||(id?D[k].get(id):{...s
  <div class="acts"><button class="btn p" type="submit" ${canWrite?'':'disabled'}>Save</button><button class="btn" type="button" id="cancel">Cancel</button>${id?`<button class="btn sp" type="button" id="del" ${canWrite?'':'disabled'}>Delete</button>`:''}</div></form>`;
  $('dlg').classList.add('open');calc();setTimeout(()=>$('card').querySelector('input,select,textarea')?.focus(),30)}
 function readForm(){const {k}=ui.modal;const o={};for(const f of S[k].f){const e=$('f_'+f[0]);if(!e)continue;let v=e.value.trim();if((f[2]==='money'||f[2]==='number')&&v!=='')v=num(v);o[f[0]]=v}return o}
-function calc(){if(!ui.modal)return;const {k}=ui.modal;const o=readForm();let t='';
+function calc(){if(!ui.modal||ui.modal.k==='pw')return;const {k}=ui.modal;const o=readForm();let t='';
  if(k==='field'){const x=fieldHrs(o);t=`${h(x)} hours${FULL()&&o.person&&rate(o.person)?' · '+eur(x*rate(o.person))+' labour cost':''}`}
  if(k==='txns')t=`Total incl. VAT: ${eur(tot(o))}`;
  if(k==='mgmt'&&FULL()&&o.person&&rate(o.person))t=`${eur(num(o.hours)*rate(o.person))} labour cost`;
  $('calc').textContent=t}
 function closeForm(){ui.modal=null;$('dlg').classList.remove('open');render()}
-async function save(e){e.preventDefault();const {k,id}=ui.modal;const o=readForm();
+async function save(e){e.preventDefault();if(ui.modal?.k==='pw')return;const {k,id}=ui.modal;const o=readForm();
  const miss=S[k].f.filter(f=>f[3]&&(o[f[0]]===''||o[f[0]]==null)).map(f=>f[1]);
  if(miss.length){toast('Please fill in: '+miss.join(', '));return}
  const now=new Date().toISOString();
@@ -243,9 +243,20 @@ async function pull(){if(!acct||pulling)return;pulling=true;setSync('busy','Sync
   if(j.role!==acct.role){acct.role=j.role;try{localStorage.setItem(ACCT_KEY,JSON.stringify(acct))}catch(x){}for(const k in S)D[k]=new Map()}
   for(const k in S){const m=new Map();for(const rec of j.data?.[k]||[]){const {id,...rest}=rec;m.set(id,rest)}D[k]=m;loaded[k]=true}
   cache();setSync('','Synced '+new Date().toLocaleTimeString('en-MT',{hour:'2-digit',minute:'2-digit'}));if(!ui.modal)render()}
- catch(e){if(e.status===401){try{localStorage.removeItem(ACCT_KEY);localStorage.removeItem(CACHE_KEY)}catch(x){}location.reload();return}setSync('err',e.status===503?'Server not set up yet':'Offline: showing saved copy')}
+ catch(e){if(e.status===401){try{localStorage.removeItem(ACCT_KEY);localStorage.removeItem(CACHE_KEY)}catch(x){}location.reload();return}setSync('err','Offline: showing saved copy')}
  finally{pulling=false}}
-function login(){document.body.innerHTML=`<div class="login"><form class="card" id="lf" novalidate><img src="./icons/logo-mark.png" alt=""><h3>GC Projects Office</h3><p>Sign in with the office password you were given.</p>
+function setupForm(){document.body.innerHTML=`<div class="login"><form class="card" id="sf" novalidate><img src="./icons/logo-mark.png" alt=""><h3>Set up GC Projects Office</h3><p>Choose the two passwords. You'll only see this screen once.</p>
+ <div class="grid"><label class="w">Full-access password (you and accounts: sees all the money)<input id="sfull" type="password" autocomplete="new-password" required></label>
+ <label class="w">Staff password (everyone else: no money shown)<input id="sstaff" type="password" autocomplete="new-password" required></label></div>
+ <p class="note">At least 8 characters each, and different from each other. Write them down somewhere safe.</p>
+ <p class="err" id="lerr"></p><div class="acts"><button class="btn p" type="submit">Save passwords</button></div></form></div>`;
+ $('sf').addEventListener('submit',async e=>{e.preventDefault();const full=$('sfull').value,staff=$('sstaff').value;
+  if(full.length<8||staff.length<8){$('lerr').textContent='Each password needs at least 8 characters.';return}
+  if(full===staff){$('lerr').textContent='The two passwords must be different.';return}
+  try{const r=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({setup:{full,staff}})});if(!r.ok)throw 0;loginForm('Passwords saved. Now sign in with the full-access password.')}
+  catch(x){$('lerr').textContent='Could not save. Check the database is connected in Vercel, then try again.'}})}
+async function login(){try{const r=await fetch(API);if(r.status===503){const j=await r.json().catch(()=>({}));if(j.setup)return setupForm()}}catch(e){}loginForm()}
+function loginForm(msg){document.body.innerHTML=`<div class="login"><form class="card" id="lf" novalidate><img src="./icons/logo-mark.png" alt=""><h3>GC Projects Office</h3><p>${msg?esc(msg):'Sign in with the office password you were given.'}</p>
  <div class="grid"><label class="w">Your name (shown on records you add)<input id="ln" autocomplete="name" required></label><label class="w">Password<input id="lp" type="password" autocomplete="current-password" required></label></div>
  <p class="err" id="lerr"></p><div class="acts"><button class="btn p" type="submit">Sign in</button></div></form></div>`;
  $('lf').addEventListener('submit',async e=>{e.preventDefault();const key=$('lp').value,name=$('ln').value.trim();
@@ -253,14 +264,21 @@ function login(){document.body.innerHTML=`<div class="login"><form class="card" 
   $('lerr').textContent='';
   try{const r=await fetch(API,{headers:{'X-Office-Key':key}});
    if(r.status===401){$('lerr').textContent='That password is not right.';return}
-   if(r.status===503){$('lerr').textContent='The app is not set up yet: the passwords still need adding in Vercel.';return}
+   if(r.status===503)return setupForm();
    if(!r.ok)throw 0;const j=await r.json();
    acct={key,name,role:j.role};try{localStorage.setItem(ACCT_KEY,JSON.stringify(acct))}catch(x){}location.reload()}
   catch(x){$('lerr').textContent='Could not reach the server. Check your internet connection.'}})}
+function pwForm(){ui.modal={k:'pw'};$('card').innerHTML=`<h3>Change passwords</h3><form id="pwf" novalidate><div class="grid"><label class="w">New full-access password<input id="nfull" type="password" autocomplete="new-password"></label><label class="w">New staff password<input id="nstaff" type="password" autocomplete="new-password"></label></div>
+ <p class="note">Everyone will need to sign in again with the new password. At least 8 characters each, and different.</p><p class="err" id="perr"></p>
+ <div class="acts"><button class="btn p" type="submit">Change both</button><button class="btn" type="button" id="cancel">Cancel</button></div></form>`;$('dlg').classList.add('open');
+ $('pwf').addEventListener('submit',async e=>{e.preventDefault();e.stopPropagation();const full=$('nfull').value,staff=$('nstaff').value;
+  if(full.length<8||staff.length<8||full===staff){$('perr').textContent='Two different passwords of at least 8 characters.';return}
+  try{await api({passwords:{full,staff}});acct.key=full;try{localStorage.setItem(ACCT_KEY,JSON.stringify(acct))}catch(x){}toast('Passwords changed');closeForm()}
+  catch(x){$('perr').textContent=x.status===409?'These passwords are set in Vercel, so change them there.':'Could not change them. Try again.'}})}
 function signOut(){if(!confirm('Sign out on this device?'))return;try{localStorage.removeItem(ACCT_KEY);localStorage.removeItem(CACHE_KEY)}catch(e){}location.reload()}
 
 if(!acct?.key){login()}else{
- $('who').textContent=acct.name+(FULL()?' · full access':'');$('out').addEventListener('click',signOut);
+ $('who').textContent=acct.name+(FULL()?' · full access':'');if(FULL()){const b=$('pwb');b.hidden=false;b.onclick=pwForm}$('out').addEventListener('click',signOut);
  fromCache();render();pull();
  setInterval(()=>{if(document.visibilityState==='visible')pull()},30000);
  addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pull()});
