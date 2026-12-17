@@ -23,12 +23,17 @@ const inPf=r=>!ui.pf||r.project===ui.pf;
 const toast=m=>{const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.display='none',3200)};
 const field=(k,key)=>S[k].f.find(f=>f[0]===key);
 const show=(k,key,r)=>{const f=field(k,key);const v=r[key];if(!f)return esc(v);
+  if(k==='projects'&&key==='status'&&v)return `<span class="tag ${stat(v)?.color??''}">${esc(v)}</span>`;
   switch(f[2]){case'date':return esc(fdate(v));case'project':return esc(pname(v));case'person':return esc(person(v));case'money':return v===''||v==null?'':esc(eur(num(v)));
    case'select':return v?`<span class="tag ${tagc(v)}">${esc(v)}</span>`:'';default:return esc(v)}};
 const tagc=v=>({Revenue:'g',Expense:'b',Paid:'g',Unpaid:'r','Part paid':'a',Issue:'r','Health & safety':'r',High:'r',Open:'a','In progress':'b',Resolved:'g',Active:'g',Complete:'g',Quoting:'b','On hold':'a',Snagging:'a',Needed:'r',Quoted:'a',Ordered:'b',Delivered:'g','On site':'g',Inactive:'',Instruction:'b'}[v]||'');
 
 /* ---------- config ---------- */
-const PROJ_STATUS=['Quoting','Active','On hold','Snagging','Complete'];
+const DEF_STATUS=[{name:'Quoting',color:'b'},{name:'Active',color:'g'},{name:'On hold',color:'a'},{name:'Snagging',color:'a'},{name:'Complete',color:'',closed:1}];
+const COLORS=[['g','Green'],['b','Blue'],['a','Amber'],['r','Red'],['','Grey']];
+const statuses=()=>{const it=D.settings?.get('projectStatus')?.items;return Array.isArray(it)&&it.length?it:DEF_STATUS};
+const stat=n=>statuses().find(x=>x.name===n);
+const isClosed=n=>!!stat(n)?.closed;
 const COST_CATS=['Materials','Labour','Subcontract','Plant & tools','Transport','Fuel','Permits & fees','Overheads','Other'];
 const REV_CATS=['Deposit','Stage payment','Final invoice','Variation','Retention release','Other income'];
 const BUDGET_CATS=['Labour','Materials','Subcontract','Plant & tools','Transport','Permits & fees','Overheads','Contingency'];
@@ -64,9 +69,9 @@ const S={
   cols:['name','trade','contact','phone','email','terms','rating'],
   def:()=>({})},
  projects:{t:'Projects',one:'project',c:'var(--red)',sub:'Your jobs. Every other page links back to these.',
-  f:[['code','Code','text'],['name','Project name','text',1],['client','Client','text'],['site','Site address','text'],['status','Status','select',0,PROJ_STATUS],['start','Start','date'],['end','Target finish','date'],['value','Contract value €','money'],['notes','Scope and notes','textarea']],
+  f:[['code','Code','text'],['name','Project name','text',1],['client','Client','text'],['site','Site address','text'],['status','Status','select',0,()=>statuses().map(x=>x.name)],['start','Start','date'],['end','Target finish','date'],['value','Contract value €','money'],['notes','Scope and notes','textarea']],
   cols:['code','name','client','site','status','start','end',{k:'value',l:'Contract €',n:1,v:r=>num(r.value),fmt:eur}],
-  def:()=>({status:'Active'})},
+  def:()=>({status:statuses().find(x=>!x.closed)?.name||''})},
  people:{t:'People',one:'person',c:'var(--mute)',sub:'Workers and managers.',
   f:[['name','Name','text',1],['role','Role','select',1,['Field worker','Management','Office']],['trade','Trade','text'],['rate','Hourly cost €','money'],['phone','Phone','text'],['active','Status','select',0,['Active','Inactive']]],
   cols:['name','role','trade','phone',{k:'rate',l:'Hourly €',n:1,v:r=>num(r.rate),fmt:eur},'active'],
@@ -77,7 +82,8 @@ const tabs=()=>TABS.filter(t=>FULL()||!['txns','budget'].includes(t[0]));
 const TABS=[['overview','Overview','var(--blue)'],['projects','Projects'],['txns','Bookkeeping'],['field','Field time'],['mgmt','Management time'],['logs','Site log'],['materials','Materials & tools'],['budget','Budgets'],['suppliers','Suppliers'],['people','People']];
 
 /* ---------- state ---------- */
-const D={};for(const k in S)D[k]=new Map();
+const D={settings:new Map()};for(const k in S)D[k]=new Map();
+const ALL=()=>[...Object.keys(S),'settings'];
 const loaded={};let canWrite=true;
 const ui={q:'',from:'',to:'',sort:{},pf:'',modal:null};
 try{ui.pf=localStorage.getItem('gc_pf')||''}catch(e){}
@@ -97,7 +103,7 @@ function costs(pid){
 /* ---------- render ---------- */
 function view(){const v=(location.hash||'').slice(1);return tabs().some(t=>t[0]===v)?v:'overview'}
 function renderNav(){const v=view();$('nav').innerHTML=tabs().map(([k,l])=>`<a href="#${k}" class="${k===v?'on':''}" style="--c:${k==='overview'?'var(--blue)':S[k].c}">${l}</a>`).join('');
- const o=['<option value="">All projects</option>',...rows('projects').sort((a,b)=>String(a.code||a.name).localeCompare(b.code||b.name)).map(p=>`<option value="${esc(p._id)}" ${p._id===ui.pf?'selected':''}>${esc(pname(p._id))}${p.status==='Complete'?' (complete)':''}</option>`)];$('pf').innerHTML=o.join('')}
+ const o=['<option value="">All projects</option>',...rows('projects').sort((a,b)=>String(a.code||a.name).localeCompare(b.code||b.name)).map(p=>`<option value="${esc(p._id)}" ${p._id===ui.pf?'selected':''}>${esc(pname(p._id))}${isClosed(p.status)?' ('+esc(p.status.toLowerCase())+')':''}</option>`)];$('pf').innerHTML=o.join('')}
 function render(){renderNav();const v=view();document.body.classList.toggle('amber',v!=='overview'&&S[v].c==='var(--amber)');document.documentElement.style.setProperty('--c',v==='overview'?'var(--blue)':S[v].c);
  $('main').innerHTML=v==='overview'?overview():(v==='budget'?budgetView():'')+table(v);
  if(document.activeElement?.id==='q'){}
@@ -121,7 +127,7 @@ function table(k){const s=S[k];const hasDate=s.f.some(f=>f[2]==='date');const ha
  return `${k==='budget'?'':`<h1>${s.t}</h1><p class="sub">${s.sub}</p>`}${extra}
  <div class="tools"><input class="q" id="q" type="search" placeholder="Search ${s.t.toLowerCase()}" value="${esc(ui.q)}" aria-label="Search">
  ${hasDate?`<input type="date" id="from" value="${ui.from}" aria-label="From date"><input type="date" id="to" value="${ui.to}" aria-label="To date">`:''}
- <button class="btn p" id="add" ${canWrite?'':'disabled'}>Add ${s.one}</button><button class="btn" id="csv">Export CSV</button></div>
+ <button class="btn p" id="add" ${canWrite?'':'disabled'}>Add ${s.one}</button><button class="btn" id="csv">Export CSV</button>${k==='projects'&&FULL()?'<button class="btn" id="mst">Edit statuses</button>':''}</div>
  ${list.length?`<div class="scroll"><table class="stack"><thead><tr>${cols.map(c=>`<th data-s="${c.k}" class="${c.n?'n':''}">${esc(c.l)}${st.k===c.k?(st.d>0?' ▲':' ▼'):''}</th>`).join('')}</tr></thead>
  <tbody>${list.map(r=>`<tr data-id="${esc(r._id)}" tabindex="0">${cols.map(c=>`<td class="${c.n?'n':''}">${c.v?esc(c.fmt?c.fmt(c.v(r)):c.v(r)):show(k,c.k,r)}</td>`).join('')}</tr>`).join('')}</tbody>
  ${sums.some(x=>x!=null)?`<tfoot><tr>${cols.map((c,i)=>`<td class="${c.n?'n':''}">${i===0?list.length+(list.length===1?' row':' rows'):sums[i]!=null?esc(c.fmt(sums[i])):''}</td>`).join('')}</tr></tfoot>`:''}</table></div>`
@@ -131,7 +137,7 @@ function overview(){if(!FULL())return staffOverview();const pid=ui.pf;const C=co
  const issues=rows('logs').filter(r=>inPf(r)&&r.status!=='Resolved'&&(r.type==='Issue'||r.type==='Health & safety'||r.priority==='High'));
  const due=rows('materials').filter(r=>inPf(r)&&r.needed&&r.needed<=w&&!['Delivered','On site','Returned'].includes(r.status)).sort((a,b)=>a.needed.localeCompare(b.needed));
  const todayLog=rows('field').filter(r=>r.date===t&&inPf(r));
- const projs=rows('projects').filter(p=>(!pid||p._id===pid)&&p.status!=='Complete');
+ const projs=rows('projects').filter(p=>(!pid||p._id===pid)&&!isClosed(p.status));
  const used=C.bud?C.cost/C.bud*100:0;
  return `<h1>${pid?esc(pname(pid)):'All projects at a glance'}</h1><p class="sub">Cost includes bookkeeping expenses plus labour from time sheets at each person's hourly cost. Figures are net of VAT.</p>
  <div class="kpis"><div class="kpi" style="--k:var(--green)"><b>${eur(C.rev)}</b><span>Revenue</span></div>
@@ -148,7 +154,7 @@ function staffOverview(){const pid=ui.pf;const C=costs(pid);const t=today(),w=ad
  const issues=rows('logs').filter(r=>inPf(r)&&r.status!=='Resolved'&&(r.type==='Issue'||r.type==='Health & safety'||r.priority==='High'));
  const due=rows('materials').filter(r=>inPf(r)&&r.needed&&r.needed<=w&&!['Delivered','On site','Returned'].includes(r.status)).sort((a,b)=>a.needed.localeCompare(b.needed));
  const todayLog=rows('field').filter(r=>r.date===t&&inPf(r));
- const projs=rows('projects').filter(p=>(!pid||p._id===pid)&&p.status!=='Complete');
+ const projs=rows('projects').filter(p=>(!pid||p._id===pid)&&!isClosed(p.status));
  return `<h1>${pid?esc(pname(pid)):'All projects at a glance'}</h1><p class="sub">Today's site activity, open issues and what's due.</p>
  <div class="kpis"><div class="kpi" style="--k:var(--blue)"><b>${projs.length}</b><span>Live projects</span></div>
  <div class="kpi" style="--k:var(--amber)"><b>${todayLog.length}</b><span>Workers logged today</span></div>
@@ -167,8 +173,8 @@ function budgetView(){const pid=ui.pf;const C=costs(pid);
 /* ---------- form ---------- */
 function input(k,f,v){const [key,l,type,req,opt]=f;const id='f_'+key;const r=req?' required':'';const lab=`${esc(l)}${req?' *':''}`;
  let el;
- if(type==='select')el=`<select id="${id}"${r}><option value=""></option>${opt.filter(o=>k!=='txns'||key!=='category'||true).map(o=>`<option ${o===v?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
- else if(type==='project')el=`<select id="${id}"${r}><option value=""></option>${rows('projects').filter(p=>p.status!=='Complete'||p._id===v).map(p=>`<option value="${esc(p._id)}" ${p._id===v?'selected':''}>${esc(pname(p._id))}</option>`).join('')}</select>`;
+ if(type==='select')el=`<select id="${id}"${r}><option value=""></option>${(typeof opt==='function'?opt():opt).concat(typeof opt==='function'&&v&&!opt().includes(v)?[v]:[]).map(o=>`<option ${o===v?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
+ else if(type==='project')el=`<select id="${id}"${r}><option value=""></option>${rows('projects').filter(p=>!isClosed(p.status)||p._id===v).map(p=>`<option value="${esc(p._id)}" ${p._id===v?'selected':''}>${esc(pname(p._id))}</option>`).join('')}</select>`;
  else if(type==='person')el=`<select id="${id}"${r}><option value=""></option>${rows('people').filter(p=>(p.active!=='Inactive'&&(!opt||p.role===opt))||p._id===v).sort((a,b)=>String(a.name).localeCompare(b.name)).map(p=>`<option value="${esc(p._id)}" ${p._id===v?'selected':''}>${esc(p.name)}</option>`).join('')}</select>`;
  else if(type==='textarea')el=`<textarea id="${id}"${r}>${esc(v)}</textarea>`;
  else if(type==='supplierlist')el=`<input id="${id}" list="sl" value="${esc(v)}"${r}>`;
@@ -183,13 +189,13 @@ function openForm(k,id,draft){const s=S[k];const r=draft||(id?D[k].get(id):{...s
  <div class="acts"><button class="btn p" type="submit" ${canWrite?'':'disabled'}>Save</button><button class="btn" type="button" id="cancel">Cancel</button>${id?`<button class="btn sp" type="button" id="del" ${canWrite?'':'disabled'}>Delete</button>`:''}</div></form>`;
  $('dlg').classList.add('open');calc();setTimeout(()=>$('card').querySelector('input,select,textarea')?.focus(),30)}
 function readForm(){const {k}=ui.modal;const o={};for(const f of S[k].f){const e=$('f_'+f[0]);if(!e)continue;let v=e.value.trim();if((f[2]==='money'||f[2]==='number')&&v!=='')v=num(v);o[f[0]]=v}return o}
-function calc(){if(!ui.modal||ui.modal.k==='pw')return;const {k}=ui.modal;const o=readForm();let t='';
+function calc(){if(!ui.modal||ui.modal.k==='pw'||ui.modal.k==='st')return;const {k}=ui.modal;const o=readForm();let t='';
  if(k==='field'){const x=fieldHrs(o);t=`${h(x)} hours${FULL()&&o.person&&rate(o.person)?' · '+eur(x*rate(o.person))+' labour cost':''}`}
  if(k==='txns')t=`Total incl. VAT: ${eur(tot(o))}`;
  if(k==='mgmt'&&FULL()&&o.person&&rate(o.person))t=`${eur(num(o.hours)*rate(o.person))} labour cost`;
  $('calc').textContent=t}
 function closeForm(){ui.modal=null;$('dlg').classList.remove('open');render()}
-async function save(e){e.preventDefault();if(ui.modal?.k==='pw')return;const {k,id}=ui.modal;const o=readForm();
+async function save(e){e.preventDefault();if(ui.modal?.k==='pw'||ui.modal?.k==='st')return;const {k,id}=ui.modal;const o=readForm();
  const miss=S[k].f.filter(f=>f[3]&&(o[f[0]]===''||o[f[0]]==null)).map(f=>f[1]);
  if(miss.length){toast('Please fill in: '+miss.join(', '));return}
  const now=new Date().toISOString();
@@ -216,7 +222,7 @@ $('pf').addEventListener('change',e=>{ui.pf=e.target.value;try{localStorage.setI
 $('main').addEventListener('input',e=>{const t=e.target;if(t.id==='q'){ui.q=t.value;const p=t.selectionStart;render();const n=$('q');n.focus();n.setSelectionRange(p,p)}if(t.id==='from'||t.id==='to'){ui[t.id]=t.value;render()}});
 $('main').addEventListener('click',e=>{const a=e.target.closest('[data-pf]');if(a){ui.pf=a.dataset.pf;return}
  const th=e.target.closest('th[data-s]');if(th){const v=view();const cur=ui.sort[v];ui.sort[v]={k:th.dataset.s,d:cur&&cur.k===th.dataset.s?-cur.d:1};render();return}
- if(e.target.id==='add')return openForm(view());if(e.target.id==='csv')return csv(view());
+ if(e.target.id==='add')return openForm(view());if(e.target.id==='mst')return statusForm();if(e.target.id==='csv')return csv(view());
  const tr=e.target.closest('tr[data-id]');if(tr)openForm(tr.dataset.k||view(),tr.dataset.id)});
 $('main').addEventListener('keydown',e=>{if(e.key==='Enter'){const tr=e.target.closest('tr[data-id]');if(tr)openForm(tr.dataset.k||view(),tr.dataset.id)}});
 $('card').addEventListener('submit',save);
@@ -235,13 +241,13 @@ let acct=null;try{acct=JSON.parse(localStorage.getItem(ACCT_KEY))}catch(e){}
 function newId(){return Date.now().toString(36)+Math.random().toString(36).slice(2,8)}
 function setSync(st,msg){const e=$('sync');if(!e)return;e.className=st||'';e.querySelector('span').textContent=msg}
 async function api(body){const r=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json','X-Office-Key':acct.key},body:JSON.stringify(body)});if(!r.ok){const e=new Error('http '+r.status);e.status=r.status;throw e}return r.json()}
-function cache(){try{const o={};for(const k in S)o[k]=[...D[k].entries()];localStorage.setItem(CACHE_KEY,JSON.stringify({role:acct.role,o}))}catch(e){}}
-function fromCache(){try{const c=JSON.parse(localStorage.getItem(CACHE_KEY));if(c?.role!==acct.role)return;for(const k in S){D[k]=new Map(c.o[k]||[]);loaded[k]=true}}catch(e){}}
+function cache(){try{const o={};for(const k of ALL())o[k]=[...D[k].entries()];localStorage.setItem(CACHE_KEY,JSON.stringify({role:acct.role,o}))}catch(e){}}
+function fromCache(){try{const c=JSON.parse(localStorage.getItem(CACHE_KEY));if(c?.role!==acct.role)return;for(const k of ALL()){D[k]=new Map(c.o[k]||[]);loaded[k]=true}}catch(e){}}
 let pulling=false;
 async function pull(){if(!acct||pulling)return;pulling=true;setSync('busy','Syncing…');
  try{const r=await fetch(API,{headers:{'X-Office-Key':acct.key}});if(!r.ok)throw Object.assign(new Error(),{status:r.status});const j=await r.json();
-  if(j.role!==acct.role){acct.role=j.role;try{localStorage.setItem(ACCT_KEY,JSON.stringify(acct))}catch(x){}for(const k in S)D[k]=new Map()}
-  for(const k in S){const m=new Map();for(const rec of j.data?.[k]||[]){const {id,...rest}=rec;m.set(id,rest)}D[k]=m;loaded[k]=true}
+  if(j.role!==acct.role){acct.role=j.role;try{localStorage.setItem(ACCT_KEY,JSON.stringify(acct))}catch(x){}for(const k of ALL())D[k]=new Map()}
+  for(const k of ALL()){const m=new Map();for(const rec of j.data?.[k]||[]){const {id,...rest}=rec;m.set(id,rest)}D[k]=m;loaded[k]=true}
   cache();setSync('','Synced '+new Date().toLocaleTimeString('en-MT',{hour:'2-digit',minute:'2-digit'}));if(!ui.modal)render()}
  catch(e){if(e.status===401){try{localStorage.removeItem(ACCT_KEY);localStorage.removeItem(CACHE_KEY)}catch(x){}location.reload();return}setSync('err','Offline: showing saved copy')}
  finally{pulling=false}}
@@ -268,6 +274,27 @@ function loginForm(msg){document.body.innerHTML=`<div class="login"><form class=
    if(!r.ok)throw 0;const j=await r.json();
    acct={key,name,role:j.role};try{localStorage.setItem(ACCT_KEY,JSON.stringify(acct))}catch(x){}location.reload()}
   catch(x){$('lerr').textContent='Could not reach the server. Check your internet connection.'}})}
+let stDraft=null;
+function statusForm(){stDraft=statuses().map(x=>({...x,was:x.name}));ui.modal={k:'st'};drawStatus();$('dlg').classList.add('open')}
+function drawStatus(){const used=n=>rows('projects').filter(p=>p.status===n).length;
+ $('card').innerHTML=`<h3>Project statuses</h3><p class="note">Add, rename, reorder or remove statuses. “Closed” statuses drop off the overview and the project pickers. Renaming updates every project that uses it.</p>
+ <div class="bars" id="stl">${stDraft.map((x,i)=>`<div class="strow"><input data-i="${i}" data-f="name" value="${esc(x.name)}" aria-label="Status name"><select data-i="${i}" data-f="color" aria-label="Colour">${COLORS.map(([c,l])=>`<option value="${c}" ${c===(x.color||'')?'selected':''}>${l}</option>`).join('')}</select><label class="ck"><input type="checkbox" data-i="${i}" data-f="closed" ${x.closed?'checked':''}> Closed</label><button class="btn" type="button" data-up="${i}" aria-label="Move up" ${i?'':'disabled'}>↑</button><button class="btn" type="button" data-rm="${i}" ${used(x.was)?'disabled title="In use by a project"':''}>Remove</button></div>`).join('')}</div>
+ <div class="acts"><button class="btn" type="button" id="stadd">Add status</button></div><p class="err" id="sterr"></p>
+ <div class="acts"><button class="btn p" type="button" id="stsave">Save</button><button class="btn" type="button" id="cancel">Cancel</button></div>`;
+ const c=$('card');
+ c.querySelectorAll('[data-f]').forEach(el=>el.addEventListener(el.type==='checkbox'?'change':'input',()=>{const x=stDraft[el.dataset.i];x[el.dataset.f]=el.type==='checkbox'?(el.checked?1:0):el.value}));
+ c.querySelectorAll('[data-up]').forEach(b=>b.onclick=()=>{const i=+b.dataset.up;[stDraft[i-1],stDraft[i]]=[stDraft[i],stDraft[i-1]];drawStatus()});
+ c.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{stDraft.splice(+b.dataset.rm,1);drawStatus()});
+ $('stadd').onclick=()=>{stDraft.push({name:'',color:'b'});drawStatus();const ins=c.querySelectorAll('[data-f=name]');ins[ins.length-1].focus()};
+ $('stsave').onclick=saveStatus}
+async function saveStatus(){const items=stDraft.map(x=>({...x,name:x.name.trim()})).filter(x=>x.name);
+ const names=items.map(x=>x.name.toLowerCase());if(!items.length){$('sterr').textContent='Keep at least one status.';return}
+ if(new Set(names).size!==names.length){$('sterr').textContent='Two statuses have the same name.';return}
+ $('stsave').disabled=true;
+ try{for(const x of items)if(x.was&&x.was!==x.name)for(const p of rows('projects').filter(p=>p.status===x.was)){const {_id,...rec}=p;const d={...rec,status:x.name,updated:new Date().toISOString(),updatedBy:acct.name};await api({col:'projects',id:_id,data:d});D.projects.set(_id,d)}
+  const clean=items.map(({was,...x})=>x);const doc={items:clean,updated:new Date().toISOString(),updatedBy:acct.name};
+  await api({col:'settings',id:'projectStatus',data:doc});D.settings.set('projectStatus',doc);cache();toast('Statuses saved');closeForm()}
+ catch(e){$('stsave').disabled=false;$('sterr').textContent='Could not save. Try again.'}}
 function pwForm(){ui.modal={k:'pw'};$('card').innerHTML=`<h3>Change passwords</h3><form id="pwf" novalidate><div class="grid"><label class="w">New full-access password<input id="nfull" type="password" autocomplete="new-password"></label><label class="w">New staff password<input id="nstaff" type="password" autocomplete="new-password"></label></div>
  <p class="note">Everyone will need to sign in again with the new password. At least 8 characters each, and different.</p><p class="err" id="perr"></p>
  <div class="acts"><button class="btn p" type="submit">Change both</button><button class="btn" type="button" id="cancel">Cancel</button></div></form>`;$('dlg').classList.add('open');

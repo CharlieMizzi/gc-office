@@ -39,9 +39,11 @@ async function readBody(req) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
 }
 
-const OFFICE_COLS = ['projects', 'people', 'txns', 'field', 'mgmt', 'logs', 'materials', 'budget', 'suppliers'];
+const OFFICE_COLS = ['projects', 'people', 'txns', 'field', 'mgmt', 'logs', 'materials', 'budget', 'suppliers', 'settings'];
 // Full access only: whole collections, and money fields inside shared ones.
 const FULL_ONLY_COLS = ['txns', 'budget'];
+// Staff may read these but only full access may change them (e.g. the project status list).
+const FULL_WRITE_COLS = ['settings'];
 const MONEY_FIELDS = { projects: ['value'], people: ['rate'], materials: ['cost'] };
 const MAX_RECORD = 64 * 1024;
 const key = (col) => `office:${col}`;
@@ -115,7 +117,7 @@ export default async function handler(req, res) {
       const col = OFFICE_COLS.includes(body.col) ? body.col : null;
       const id = recId(body.id);
       if (!col || !id) return res.status(400).json({ error: 'Bad record' });
-      if (role !== 'full' && FULL_ONLY_COLS.includes(col)) return res.status(403).json({ error: 'Full access only' });
+      if (role !== 'full' && (FULL_ONLY_COLS.includes(col) || FULL_WRITE_COLS.includes(col))) return res.status(403).json({ error: 'Full access only' });
       if (body.delete) {
         await kv.hdel(key(col), id);
         return res.status(200).json({ ok: true });

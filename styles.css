@@ -76,3 +76,7 @@ tfoot td{font-weight:800;border-top:2px solid var(--line);border-bottom:0}
 #sync i{width:9px;height:9px;border-radius:50%;background:var(--green);display:inline-block}
 #sync.busy i{background:var(--amber)}#sync.err i{background:var(--red)}
 .hbtn{background:#1c222b;color:#fff;border:1px solid #333c48}
+.strow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.strow input:not([type=checkbox]),.strow select{min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:8px 10px;font-size:16px}
+.strow input[data-f=name]{flex:1 1 160px}
+.ck{display:flex;align-items:center;gap:6px;font-size:15px}.ck input{width:20px;height:20px}
