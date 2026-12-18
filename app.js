@@ -127,7 +127,7 @@ function table(k){const s=S[k];const hasDate=s.f.some(f=>f[2]==='date');const ha
  return `${k==='budget'?'':`<h1>${s.t}</h1><p class="sub">${s.sub}</p>`}${extra}
  <div class="tools"><input class="q" id="q" type="search" placeholder="Search ${s.t.toLowerCase()}" value="${esc(ui.q)}" aria-label="Search">
  ${hasDate?`<input type="date" id="from" value="${ui.from}" aria-label="From date"><input type="date" id="to" value="${ui.to}" aria-label="To date">`:''}
- <button class="btn p" id="add" ${canWrite?'':'disabled'}>Add ${s.one}</button><button class="btn" id="csv">Export CSV</button>${k==='projects'&&FULL()?'<button class="btn p" id="mst">Edit statuses</button>':''}</div>
+ <button class="btn p" id="add" ${canWrite?'':'disabled'}>Add ${s.one}</button>${BULK.includes(k)?`<button class="btn" id="bulk" ${canWrite?'':'disabled'}>Bulk entry</button>`:''}<button class="btn" id="csv">Export CSV</button>${k==='projects'&&FULL()?'<button class="btn p" id="mst">Edit statuses</button>':''}</div>
  ${list.length?`<div class="scroll"><table class="stack"><thead><tr>${cols.map(c=>`<th data-s="${c.k}" class="${c.n?'n':''}">${esc(c.l)}${st.k===c.k?(st.d>0?' ▲':' ▼'):''}</th>`).join('')}</tr></thead>
  <tbody>${list.map(r=>`<tr data-id="${esc(r._id)}" tabindex="0">${cols.map(c=>`<td class="${c.n?'n':''}">${c.v?esc(c.fmt?c.fmt(c.v(r)):c.v(r)):show(k,c.k,r)}</td>`).join('')}</tr>`).join('')}</tbody>
  ${sums.some(x=>x!=null)?`<tfoot><tr>${cols.map((c,i)=>`<td class="${c.n?'n':''}">${i===0?list.length+(list.length===1?' row':' rows'):sums[i]!=null?esc(c.fmt(sums[i])):''}</td>`).join('')}</tr></tfoot>`:''}</table></div>`
@@ -189,13 +189,13 @@ function openForm(k,id,draft){const s=S[k];const r=draft||(id?D[k].get(id):{...s
  <div class="acts"><button class="btn p" type="submit" ${canWrite?'':'disabled'}>Save</button><button class="btn" type="button" id="cancel">Cancel</button>${id?`<button class="btn sp" type="button" id="del" ${canWrite?'':'disabled'}>Delete</button>`:''}</div></form>`;
  $('dlg').classList.add('open');calc();setTimeout(()=>$('card').querySelector('input,select,textarea')?.focus(),30)}
 function readForm(){const {k}=ui.modal;const o={};for(const f of S[k].f){const e=$('f_'+f[0]);if(!e)continue;let v=e.value.trim();if((f[2]==='money'||f[2]==='number')&&v!=='')v=num(v);o[f[0]]=v}return o}
-function calc(){if(!ui.modal||ui.modal.k==='pw'||ui.modal.k==='st')return;const {k}=ui.modal;const o=readForm();let t='';
+function calc(){if(!ui.modal||ui.modal.bulk||ui.modal.k==='pw'||ui.modal.k==='st')return;const {k}=ui.modal;const o=readForm();let t='';
  if(k==='field'){const x=fieldHrs(o);t=`${h(x)} hours${FULL()&&o.person&&rate(o.person)?' · '+eur(x*rate(o.person))+' labour cost':''}`}
  if(k==='txns')t=`Total incl. VAT: ${eur(tot(o))}`;
  if(k==='mgmt'&&FULL()&&o.person&&rate(o.person))t=`${eur(num(o.hours)*rate(o.person))} labour cost`;
  $('calc').textContent=t}
-function closeForm(){ui.modal=null;$('dlg').classList.remove('open');render()}
-async function save(e){e.preventDefault();if(ui.modal?.k==='pw'||ui.modal?.k==='st')return;const {k,id}=ui.modal;const o=readForm();
+function closeForm(){ui.modal=null;$('card').classList.remove('wide');$('dlg').classList.remove('open');render()}
+async function save(e){e.preventDefault();if(ui.modal?.bulk||ui.modal?.k==='pw'||ui.modal?.k==='st')return;const {k,id}=ui.modal;const o=readForm();
  const miss=S[k].f.filter(f=>f[3]&&(o[f[0]]===''||o[f[0]]==null)).map(f=>f[1]);
  if(miss.length){toast('Please fill in: '+miss.join(', '));return}
  const now=new Date().toISOString();
@@ -206,6 +206,65 @@ async function save(e){e.preventDefault();if(ui.modal?.k==='pw'||ui.modal?.k==='
 async function del(){const b=$('del');if(b.dataset.c!=='1'){b.dataset.c='1';b.textContent='Tap again to delete';b.classList.add('d');return}
  const {k,id}=ui.modal;try{await api({col:k,id,delete:true});D[k].delete(id);cache();toast('Deleted');closeForm()}catch(err){fail(err)}}
 function fail(err){toast(err?.status===413?'That record is too large to save.':err?.status===401?'Sign-in was rejected. Sign out and in again.':'Not saved: check your internet connection and try again.')}
+
+/* ---------- bulk entry grid ---------- */
+const BULK=['txns','field','mgmt','materials'];
+let bulk=null;
+const bulkFields=k=>S[k].f.filter(f=>f[2]!=='textarea'&&(FULL()||f[2]!=='money'));
+const optList=f=>{const [,, type,, opt]=f;
+ if(type==='select')return (typeof opt==='function'?opt():opt).map(o=>[o,o]);
+ if(type==='project')return rows('projects').filter(p=>!isClosed(p.status)).map(p=>[p._id,pname(p._id)]);
+ if(type==='person')return rows('people').filter(p=>p.active!=='Inactive'&&(!opt||p.role===opt)).map(p=>[p._id,p.name]);
+ return null};
+function bulkForm(k){const d=S[k].def();bulk={k,rows:Array.from({length:10},()=>({...d,...(ui.pf&&S[k].f.some(f=>f[2]==='project')?{project:ui.pf}:{})}))};
+ ui.modal={k,bulk:1};$('card').classList.add('wide');drawBulk();$('dlg').classList.add('open')}
+function cellHtml(f,v,r,c){const [key,l,type]=f;const a=`data-r="${r}" data-c="${c}" aria-label="${esc(l)} row ${r+1}"`;const ol=optList(f);
+ if(ol)return `<select ${a}><option value=""></option>${ol.map(([val,t])=>`<option value="${esc(val)}" ${val===v?'selected':''}>${esc(t)}</option>`).join('')}</select>`;
+ const t=type==='money'||type==='number'?'number':type==='date'||type==='time'?type:'text';
+ return `<input ${a} type="${t}" ${type==='money'?'step="0.01"':type==='number'?'step="any"':''} ${type==='supplierlist'?'list="sl"':''} value="${esc(v)}">`}
+function drawBulk(){const {k,rows:rs}=bulk;const fs=bulkFields(k);
+ $('card').innerHTML=`<h3>Bulk entry: ${esc(S[k].t)}</h3><p class="note">Fill in a row per ${esc(S[k].one)}, or copy rows from Excel and paste them into the first cell. Columns are taken in this order. Empty rows are skipped. Starred columns are required.</p>
+ <div class="scroll bulkwrap"><table class="bulk"><thead><tr><th>#</th>${fs.map(f=>`<th>${esc(f[1])}${f[3]?' *':''}</th>`).join('')}<th></th></tr></thead>
+ <tbody>${rs.map((row,r)=>`<tr data-row="${r}"><td class="n">${r+1}</td>${fs.map((f,c)=>`<td>${cellHtml(f,row[f[0]]??'',r,c)}</td>`).join('')}<td><button type="button" class="btn" data-del="${r}" aria-label="Clear row ${r+1}">✕</button></td></tr>`).join('')}</tbody></table></div>
+ <datalist id="sl">${rows('suppliers').map(x=>`<option value="${esc(x.name)}">`).join('')}</datalist>
+ <p class="calc" id="bsum"></p><p class="err" id="berr"></p>
+ <div class="acts"><button class="btn p" type="button" id="bsave">Save all</button><button class="btn" type="button" id="badd">Add 10 rows</button><button class="btn" type="button" id="cancel">Cancel</button></div>`;
+ const c=$('card');
+ c.querySelectorAll('[data-r]').forEach(el=>{el.addEventListener(el.tagName==='SELECT'?'change':'input',()=>{bulk.rows[el.dataset.r][fs[el.dataset.c][0]]=el.value;bsum()});el.addEventListener('paste',pasteBulk)});
+ c.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{bulk.rows.splice(+b.dataset.del,1);if(!bulk.rows.length)bulk.rows.push({...S[k].def()});drawBulk()});
+ $('badd').onclick=()=>{const d=S[k].def();for(let i=0;i<10;i++)bulk.rows.push({...d});drawBulk()};
+ $('bsave').onclick=saveBulk;bsum()}
+const filled=(k,row)=>bulkFields(k).some(f=>{const v=row[f[0]];const d=S[k].def()[f[0]];return v!==''&&v!=null&&String(v)!==String(d??'')&&f[2]!=='project'});
+function bsum(){const {k,rows:rs}=bulk;const used=rs.filter(r=>filled(k,r));let t=`${used.length} row${used.length===1?'':'s'} to save`;
+ if(k==='txns'&&FULL()){let e=0,rv=0;used.forEach(r=>r.kind==='Revenue'?rv+=num(r.net):e+=num(r.net));t+=` · expenses ${eur(e)} · revenue ${eur(rv)} (net)`}
+ if(k==='field'){t+=` · ${h(used.reduce((a,r)=>a+fieldHrs(r),0))} hours`}
+ $('bsum').textContent=t}
+function toDate(v){v=v.trim();let m=v.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/);if(m){let y=m[3].length===2?'20'+m[3]:m[3];return `${y}-${pad(+m[2])}-${pad(+m[1])}`}return /^\d{4}-\d{2}-\d{2}$/.test(v)?v:''}
+function toVal(f,raw){const [,, type]=f;raw=String(raw??'').trim();const ol=optList(f);
+ if(ol){const lc=raw.toLowerCase();const hit=ol.find(([v,t])=>v.toLowerCase()===lc||t.toLowerCase()===lc)||(type==='project'?ol.find(([v,t])=>{const p=D.projects.get(v);return p&&((p.code||'').toLowerCase()===lc||(p.name||'').toLowerCase()===lc)}):null)||(lc?ol.find(([v,t])=>t.toLowerCase().startsWith(lc)):null);return hit?hit[0]:''}
+ if(type==='money'||type==='number'){const n=parseFloat(raw.replace(/[€\s,]/g,''));return isFinite(n)?String(n):''}
+ if(type==='date')return toDate(raw);
+ if(type==='time'){const m=raw.match(/^(\d{1,2})[:.](\d{2})/);return m?`${pad(+m[1])}:${m[2]}`:''}
+ return raw}
+function pasteBulk(e){const text=(e.clipboardData||window.clipboardData)?.getData('text')||'';if(!/[\t\n]/.test(text.trim()))return;
+ e.preventDefault();const {k}=bulk;const fs=bulkFields(k);const r0=+e.target.dataset.r,c0=+e.target.dataset.c;
+ const lines=text.replace(/\r/g,'').split('\n').filter((l,i,a)=>l.trim()!==''||i<a.length-1).filter(l=>l.trim()!=='');
+ const miss=[];lines.forEach((line,i)=>{const r=r0+i;while(bulk.rows.length<=r)bulk.rows.push({...S[k].def()});
+  line.split('\t').forEach((cell,j)=>{const f=fs[c0+j];if(!f)return;const v=toVal(f,cell);if(cell.trim()&&!v)miss.push([r,c0+j]);bulk.rows[r][f[0]]=v})});
+ drawBulk();miss.forEach(([r,c])=>$('card').querySelector(`[data-r="${r}"][data-c="${c}"]`)?.closest('td').classList.add('miss'));if(miss.length)$('berr').textContent=`${miss.length} pasted value${miss.length===1?' was':'s were'} not recognised (for example an unknown project or category) and left blank. They're marked in red: pick the right option there.`}
+async function saveBulk(){const {k}=bulk;const fs=bulkFields(k);const todo=bulk.rows.map((r,i)=>[i,r]).filter(([,r])=>filled(k,r));
+ if(!todo.length){$('berr').textContent='Nothing to save yet.';return}
+ const bad=todo.filter(([,r])=>fs.some(f=>f[3]&&(r[f[0]]===''||r[f[0]]==null)));
+ $('card').querySelectorAll('tr.badrow').forEach(t=>t.classList.remove('badrow'));
+ if(bad.length){bad.forEach(([i])=>$('card').querySelector(`tr[data-row="${i}"]`)?.classList.add('badrow'));$('berr').textContent=`Rows ${bad.map(([i])=>i+1).join(', ')} are missing a required (*) column.`;return}
+ const btn=$('bsave');btn.disabled=true;$('berr').textContent='';const done=new Set();let n=0;
+ for(const [i,r] of todo){btn.textContent=`Saving ${++n} of ${todo.length}…`;const now=new Date().toISOString();const doc={};
+  for(const f of fs){let v=r[f[0]];if((f[2]==='money'||f[2]==='number')&&v!==''&&v!=null)v=num(v);doc[f[0]]=v??''}
+  Object.assign(doc,{created:now,createdBy:acct.name,updated:now,updatedBy:acct.name});const id=newId();
+  try{await api({col:k,id,data:doc});D[k].set(id,doc);done.add(i)}catch(e){}}
+ cache();const failed=todo.length-done.size;
+ if(!failed){toast(`${done.size} saved`);closeForm();return}
+ bulk.rows=bulk.rows.filter((r,i)=>!done.has(i));drawBulk();$('berr').textContent=`${done.size} saved, ${failed} could not be saved (shown below). Check your connection and press Save all again.`}
 
 /* ---------- CSV ---------- */
 function csv(k){const s=S[k];const list=rows(k).filter(r=>!s.f.some(f=>f[2]==='project')||inPf(r));
@@ -222,7 +281,7 @@ $('pf').addEventListener('change',e=>{ui.pf=e.target.value;try{localStorage.setI
 $('main').addEventListener('input',e=>{const t=e.target;if(t.id==='q'){ui.q=t.value;const p=t.selectionStart;render();const n=$('q');n.focus();n.setSelectionRange(p,p)}if(t.id==='from'||t.id==='to'){ui[t.id]=t.value;render()}});
 $('main').addEventListener('click',e=>{const a=e.target.closest('[data-pf]');if(a){ui.pf=a.dataset.pf;return}
  const th=e.target.closest('th[data-s]');if(th){const v=view();const cur=ui.sort[v];ui.sort[v]={k:th.dataset.s,d:cur&&cur.k===th.dataset.s?-cur.d:1};render();return}
- if(e.target.id==='add')return openForm(view());if(e.target.id==='mst')return statusForm();if(e.target.id==='csv')return csv(view());
+ if(e.target.id==='add')return openForm(view());if(e.target.id==='bulk')return bulkForm(view());if(e.target.id==='mst')return statusForm();if(e.target.id==='csv')return csv(view());
  const tr=e.target.closest('tr[data-id]');if(tr)openForm(tr.dataset.k||view(),tr.dataset.id)});
 $('main').addEventListener('keydown',e=>{if(e.key==='Enter'){const tr=e.target.closest('tr[data-id]');if(tr)openForm(tr.dataset.k||view(),tr.dataset.id)}});
 $('card').addEventListener('submit',save);

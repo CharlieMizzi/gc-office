@@ -81,3 +81,13 @@ tfoot td{font-weight:800;border-top:2px solid var(--line);border-bottom:0}
 .strow input[data-f=name]{flex:1 1 160px}
 .ck{display:flex;align-items:center;gap:6px;font-size:15px}.ck input{width:20px;height:20px}
 .lnk{background:none;border:0;padding:6px 0;color:var(--blue);font:inherit;font-weight:600;text-decoration:underline;cursor:pointer;text-align:left;min-height:32px}
+.card.wide{width:min(1240px,100%)}
+.bulkwrap{max-height:60vh;overflow:auto;border:1px solid var(--line);border-radius:8px}
+table.bulk{font-size:14px;border-collapse:separate;border-spacing:0}
+table.bulk th{position:sticky;top:0;background:var(--panel);z-index:1;cursor:default}
+table.bulk td{padding:3px;border-bottom:1px solid var(--line)}
+table.bulk input,table.bulk select{min-height:38px;min-width:110px;width:100%;border:1px solid var(--line);border-radius:6px;background:var(--bg);padding:4px 6px;font-size:15px}
+table.bulk input[type=number]{min-width:90px}
+table.bulk .btn{min-height:38px;padding:4px 10px}
+tr.badrow td{background:color-mix(in srgb,var(--red) 14%,transparent)}
+td.miss{background:color-mix(in srgb,var(--red) 22%,transparent)}
