@@ -57,7 +57,7 @@ const S={
   cols:['date','project','type','title','priority','status','owner'],
   def:()=>({date:today(),type:'Daily info',priority:'Normal',status:'Open'})},
  materials:{t:'Materials & tools',one:'item',c:'var(--amber)',sub:'What each project needs, and by when.',
-  f:[['project','Project','project',1],['kind','Type','select',1,['Material','Tool','Plant hire']],['item','Item','text',1],['qty','Quantity','number'],['unit','Unit','text'],['needed','Needed on site by','date'],['supplier','Supplier','supplierlist'],['cost','Estimated cost €','money'],['status','Status','select',0,['Needed','Quoted','Ordered','Delivered','On site','Returned']],['notes','Notes','textarea']],
+  f:[['project','Project','project',1],['kind','Type','select',1,['Material','Tool','Plant hire']],['item','Item','text',1],['qty','Quantity','number'],['unit','Unit','text'],['needed','Needed on site by','date'],['supplier','Supplier','supplierlist'],['cost','Estimated cost €','money'],['status','Status','select',0,['Needed','Quoted','Ordered','Delivered','On site','Returned','Cancelled']],['notes','Notes','textarea']],
   cols:['needed','project','kind','item',{k:'qtyu',l:'Qty',v:r=>(r.qty??'')+' '+(r.unit||'')},'supplier','status',{k:'cost',l:'Est. €',n:1,v:r=>num(r.cost),fmt:eur}],
   def:()=>({kind:'Material',status:'Needed'})},
  budget:{t:'Budgets',one:'budget line',c:'var(--blue)',sub:'Budget per project and category, compared with actual cost from bookkeeping and time sheets.',
@@ -122,7 +122,7 @@ function table(k){const s=S[k];const hasDate=s.f.some(f=>f[2]==='date');const ha
  if(k==='txns'){let e=0,r=0;list.forEach(x=>x.kind==='Revenue'?r+=num(x.net):e+=num(x.net));extra=`<div class="kpis"><div class="kpi" style="--k:var(--green)"><b>${eur(r)}</b><span>Revenue (net)</span></div><div class="kpi" style="--k:var(--red)"><b>${eur(e)}</b><span>Expenses (net)</span></div><div class="kpi" style="--k:var(--blue)"><b>${eur(r-e)}</b><span>Difference</span></div><div class="kpi" style="--k:var(--amber)"><b>${eur(list.filter(x=>x.status==='Unpaid'||x.status==='Part paid').reduce((t,x)=>t+tot(x),0))}</b><span>Unpaid / part paid (gross)</span></div></div>`}
  if(k==='field'||k==='mgmt'){const by={};list.forEach(r=>{const n=person(r.person)||'Unknown';by[n]=(by[n]||0)+(k==='field'?fieldHrs(r):num(r.hours))});const mx=Math.max(1,...Object.values(by));const ent=Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,12);
   extra=ent.length?`<h2>Hours by person${ui.from||ui.to?'':' (all dates)'}</h2><div class="bars">${ent.map(([n,v])=>`<div class="brow"><span>${esc(n)}</span><div class="track"><div class="fill" style="width:${v/mx*100}%;background:${S[k].c}"></div></div><b>${h(v)} h</b></div>`).join('')}</div><h2>Entries</h2>`:''}
- if(k==='materials'){const t=today(),w=addDays(t,7);const due=list.filter(r=>r.needed&&r.needed<=w&&!['Delivered','On site','Returned'].includes(r.status));
+ if(k==='materials'){const t=today(),w=addDays(t,7);const due=list.filter(r=>r.needed&&r.needed<=w&&!['Delivered','On site','Returned','Cancelled'].includes(r.status));
   extra=due.length?`<p class="sub"><span class="tag r">${due.length} due within 7 days and not yet delivered</span></p>`:''}
  return `${k==='budget'?'':`<h1>${s.t}</h1><p class="sub">${s.sub}</p>`}${extra}
  <div class="tools"><input class="q" id="q" type="search" placeholder="Search ${s.t.toLowerCase()}" value="${esc(ui.q)}" aria-label="Search">
@@ -135,7 +135,7 @@ function table(k){const s=S[k];const hasDate=s.f.some(f=>f[2]==='date');const ha
 
 function overview(){if(!FULL())return staffOverview();const pid=ui.pf;const C=costs(pid);const t=today(),w=addDays(t,7);
  const issues=rows('logs').filter(r=>inPf(r)&&r.status!=='Resolved'&&(r.type==='Issue'||r.type==='Health & safety'||r.priority==='High'));
- const due=rows('materials').filter(r=>inPf(r)&&r.needed&&r.needed<=w&&!['Delivered','On site','Returned'].includes(r.status)).sort((a,b)=>a.needed.localeCompare(b.needed));
+ const due=rows('materials').filter(r=>inPf(r)&&r.needed&&r.needed<=w&&!['Delivered','On site','Returned','Cancelled'].includes(r.status)).sort((a,b)=>a.needed.localeCompare(b.needed));
  const todayLog=rows('field').filter(r=>r.date===t&&inPf(r));
  const projs=rows('projects').filter(p=>(!pid||p._id===pid)&&!isClosed(p.status));
  const used=C.bud?C.cost/C.bud*100:0;
@@ -152,7 +152,7 @@ function overview(){if(!FULL())return staffOverview();const pid=ui.pf;const C=co
 
 function staffOverview(){const pid=ui.pf;const C=costs(pid);const t=today(),w=addDays(t,7);
  const issues=rows('logs').filter(r=>inPf(r)&&r.status!=='Resolved'&&(r.type==='Issue'||r.type==='Health & safety'||r.priority==='High'));
- const due=rows('materials').filter(r=>inPf(r)&&r.needed&&r.needed<=w&&!['Delivered','On site','Returned'].includes(r.status)).sort((a,b)=>a.needed.localeCompare(b.needed));
+ const due=rows('materials').filter(r=>inPf(r)&&r.needed&&r.needed<=w&&!['Delivered','On site','Returned','Cancelled'].includes(r.status)).sort((a,b)=>a.needed.localeCompare(b.needed));
  const todayLog=rows('field').filter(r=>r.date===t&&inPf(r));
  const projs=rows('projects').filter(p=>(!pid||p._id===pid)&&!isClosed(p.status));
  return `<h1>${pid?esc(pname(pid)):'All projects at a glance'}</h1><p class="sub">Today's site activity, open issues and what's due.</p>
