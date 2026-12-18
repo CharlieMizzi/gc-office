@@ -80,3 +80,4 @@ tfoot td{font-weight:800;border-top:2px solid var(--line);border-bottom:0}
 .strow input:not([type=checkbox]),.strow select{min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:8px 10px;font-size:16px}
 .strow input[data-f=name]{flex:1 1 160px}
 .ck{display:flex;align-items:center;gap:6px;font-size:15px}.ck input{width:20px;height:20px}
+.lnk{background:none;border:0;padding:6px 0;color:var(--blue);font:inherit;font-weight:600;text-decoration:underline;cursor:pointer;text-align:left;min-height:32px}

@@ -127,7 +127,7 @@ function table(k){const s=S[k];const hasDate=s.f.some(f=>f[2]==='date');const ha
  return `${k==='budget'?'':`<h1>${s.t}</h1><p class="sub">${s.sub}</p>`}${extra}
  <div class="tools"><input class="q" id="q" type="search" placeholder="Search ${s.t.toLowerCase()}" value="${esc(ui.q)}" aria-label="Search">
  ${hasDate?`<input type="date" id="from" value="${ui.from}" aria-label="From date"><input type="date" id="to" value="${ui.to}" aria-label="To date">`:''}
- <button class="btn p" id="add" ${canWrite?'':'disabled'}>Add ${s.one}</button><button class="btn" id="csv">Export CSV</button>${k==='projects'&&FULL()?'<button class="btn" id="mst">Edit statuses</button>':''}</div>
+ <button class="btn p" id="add" ${canWrite?'':'disabled'}>Add ${s.one}</button><button class="btn" id="csv">Export CSV</button>${k==='projects'&&FULL()?'<button class="btn p" id="mst">Edit statuses</button>':''}</div>
  ${list.length?`<div class="scroll"><table class="stack"><thead><tr>${cols.map(c=>`<th data-s="${c.k}" class="${c.n?'n':''}">${esc(c.l)}${st.k===c.k?(st.d>0?' ▲':' ▼'):''}</th>`).join('')}</tr></thead>
  <tbody>${list.map(r=>`<tr data-id="${esc(r._id)}" tabindex="0">${cols.map(c=>`<td class="${c.n?'n':''}">${c.v?esc(c.fmt?c.fmt(c.v(r)):c.v(r)):show(k,c.k,r)}</td>`).join('')}</tr>`).join('')}</tbody>
  ${sums.some(x=>x!=null)?`<tfoot><tr>${cols.map((c,i)=>`<td class="${c.n?'n':''}">${i===0?list.length+(list.length===1?' row':' rows'):sums[i]!=null?esc(c.fmt(sums[i])):''}</td>`).join('')}</tr></tfoot>`:''}</table></div>`
@@ -179,7 +179,7 @@ function input(k,f,v){const [key,l,type,req,opt]=f;const id='f_'+key;const r=req
  else if(type==='textarea')el=`<textarea id="${id}"${r}>${esc(v)}</textarea>`;
  else if(type==='supplierlist')el=`<input id="${id}" list="sl" value="${esc(v)}"${r}>`;
  else el=`<input id="${id}" type="${type==='money'||type==='number'?'number':type}" ${type==='money'?'step="0.01"':type==='number'?'step="any"':''} value="${esc(v)}"${r}>`;
- return `<label class="${type==='textarea'?'w':''}">${lab}${el}</label>`}
+ return `<label class="${type==='textarea'?'w':''}">${lab}${el}${k==='projects'&&key==='status'&&FULL()?'<button type="button" class="lnk" id="mst2">Add or edit statuses…</button>':''}</label>`}
 function openForm(k,id,draft){const s=S[k];const r=draft||(id?D[k].get(id):{...s.def(),...(s.f.some(f=>f[2]==='project')&&ui.pf?{project:ui.pf}:{})})||{};
  ui.modal={k,id};document.body.classList.toggle('amber',s.c==='var(--amber)');document.documentElement.style.setProperty('--c',s.c);
  const empty=(t,l)=>!rows(t).length?`<p class="note">No ${l} yet: add them on the ${S[t].t} page first.</p>`:'';
@@ -227,7 +227,7 @@ $('main').addEventListener('click',e=>{const a=e.target.closest('[data-pf]');if(
 $('main').addEventListener('keydown',e=>{if(e.key==='Enter'){const tr=e.target.closest('tr[data-id]');if(tr)openForm(tr.dataset.k||view(),tr.dataset.id)}});
 $('card').addEventListener('submit',save);
 $('card').addEventListener('input',calc);
-$('card').addEventListener('click',e=>{if(e.target.id==='cancel')closeForm();if(e.target.id==='del')del()});
+$('card').addEventListener('click',e=>{if(e.target.id==='mst2'){e.preventDefault();return statusForm()}if(e.target.id==='cancel')closeForm();if(e.target.id==='del')del()});
 $('dlg').addEventListener('click',e=>{if(e.target.id==='dlg')closeForm()});
 addEventListener('keydown',e=>{if(e.key==='Escape'&&ui.modal)closeForm()});
 
