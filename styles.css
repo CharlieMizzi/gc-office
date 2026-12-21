@@ -91,3 +91,15 @@ table.bulk input[type=number]{min-width:90px}
 table.bulk .btn{min-height:38px;padding:4px 10px}
 tr.badrow td{background:color-mix(in srgb,var(--red) 14%,transparent)}
 td.miss{background:color-mix(in srgb,var(--red) 22%,transparent)}
+table.sched{min-width:760px}
+table.sched th[scope=row]{font-weight:600;color:var(--ink);white-space:nowrap;cursor:default}
+table.sched th[scope=row] .note{display:block;font-weight:400}
+table.sched th.today{color:var(--blue)}
+td.sc{padding:4px;border-left:1px solid var(--line);background:color-mix(in srgb,var(--pc,transparent) 16%,transparent)}
+td.sc.today{outline:2px solid var(--blue);outline-offset:-2px}
+td.sc.dim{opacity:.45}
+td.sc select{width:100%;min-width:120px;min-height:40px;border:1px solid var(--line);border-left:5px solid var(--pc,var(--line));border-radius:6px;background:var(--bg);padding:4px 6px;font-size:14px}
+td.sc .lg{display:block;font-size:12px;color:var(--mute);padding-top:2px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--pc);margin-right:6px}
+table.sched tfoot td{font-weight:600;font-size:14px}
+table.sched tfoot td.n{text-align:center}

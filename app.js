@@ -26,7 +26,7 @@ const show=(k,key,r)=>{const f=field(k,key);const v=r[key];if(!f)return esc(v);
   if(k==='projects'&&key==='status'&&v)return `<span class="tag ${stat(v)?.color??''}">${esc(v)}</span>`;
   switch(f[2]){case'date':return esc(fdate(v));case'project':return esc(pname(v));case'person':return esc(person(v));case'money':return v===''||v==null?'':esc(eur(num(v)));
    case'select':return v?`<span class="tag ${tagc(v)}">${esc(v)}</span>`:'';default:return esc(v)}};
-const tagc=v=>({Revenue:'g',Expense:'b',Paid:'g',Unpaid:'r','Part paid':'a',Issue:'r','Health & safety':'r',High:'r',Open:'a','In progress':'b',Resolved:'g',Active:'g',Complete:'g',Quoting:'b','On hold':'a',Snagging:'a',Needed:'r',Quoted:'a',Ordered:'b',Delivered:'g','On site':'g',Inactive:'',Instruction:'b'}[v]||'');
+const tagc=v=>({Revenue:'g',Expense:'b',Paid:'g',Unpaid:'r','Part paid':'a',Issue:'r','Health & safety':'r',High:'r',Open:'a','In progress':'b','To do':'',Waiting:'a',Done:'g',Resolved:'g',Active:'g',Complete:'g',Quoting:'b','On hold':'a',Snagging:'a',Needed:'r',Quoted:'a',Ordered:'b',Delivered:'g','On site':'g',Inactive:'',Instruction:'b'}[v]||'');
 
 /* ---------- config ---------- */
 const DEF_STATUS=[{name:'Quoting',color:'b'},{name:'Active',color:'g'},{name:'On hold',color:'a'},{name:'Snagging',color:'a'},{name:'Complete',color:'',closed:1}];
@@ -52,6 +52,10 @@ const S={
   f:[['date','Date','date',1],['person','Name','person',1,'Management'],['project','Project','project',1],['hours','Hours','number',1],['activity','Activity','select',0,['Site visit','Planning','Quoting / estimating','Client meeting','Supplier meeting','Design','Admin','Travel']],['notes','Notes','textarea']],
   cols:['date','person','project','activity',{k:'hours',l:'Hours',n:1,v:r=>num(r.hours),fmt:h},{k:'cost',l:'Cost €',n:1,v:r=>num(r.hours)*rate(r.person),fmt:eur},'notes'],
   def:()=>({date:today(),activity:'Site visit'})},
+ tasks:{t:'Tasks',one:'task',c:'var(--blue)',sub:'Book tasks for each project: who does what, and by when.',
+  f:[['project','Project','project',1],['title','Task','text',1],['owner','Assigned to','person'],['start','Start','date'],['due','Due','date'],['status','Status','select',1,['To do','In progress','Waiting','Done']],['priority','Priority','select',0,['Low','Normal','High']],['notes','Notes','textarea']],
+  cols:['due','project','title','owner','status','priority','start'],
+  def:()=>({status:'To do',priority:'Normal',start:today()})},
  logs:{t:'Site log',one:'log entry',c:'var(--green)',sub:'Daily information, instructions and issues for each project.',
   f:[['date','Date','date',1],['project','Project','project',1],['type','Type','select',1,['Daily info','Instruction','Issue','Delivery','Health & safety','Variation request']],['title','Title','text',1],['detail','Details','textarea'],['priority','Priority','select',0,['Low','Normal','High']],['status','Status','select',0,['Open','In progress','Resolved']],['owner','Assigned to','person']],
   cols:['date','project','type','title','priority','status','owner'],
@@ -79,11 +83,11 @@ const S={
 };
 const FULL=()=>acct?.role==='full';
 const tabs=()=>TABS.filter(t=>FULL()||!['txns','budget'].includes(t[0]));
-const TABS=[['overview','Overview','var(--blue)'],['reports','Reports'],['projects','Projects'],['txns','Bookkeeping'],['field','Field time'],['mgmt','Management time'],['logs','Site log'],['materials','Materials & tools'],['budget','Budgets'],['suppliers','Suppliers'],['people','People']];
+const TABS=[['overview','Overview','var(--blue)'],['reports','Reports'],['projects','Projects'],['schedule','Schedule'],['tasks','Tasks'],['txns','Bookkeeping'],['field','Field time'],['mgmt','Management time'],['logs','Site log'],['materials','Materials & tools'],['budget','Budgets'],['suppliers','Suppliers'],['people','People']];
 
 /* ---------- state ---------- */
-const D={settings:new Map()};for(const k in S)D[k]=new Map();
-const ALL=()=>[...Object.keys(S),'settings'];
+const D={settings:new Map(),plan:new Map()};for(const k in S)D[k]=new Map();
+const ALL=()=>[...Object.keys(S),'settings','plan'];
 const loaded={};let canWrite=true;
 const ui={q:'',from:'',to:'',sort:{},pf:'',modal:null};
 try{ui.pf=localStorage.getItem('gc_pf')||''}catch(e){}
@@ -106,6 +110,7 @@ function renderNav(){const v=view();$('nav').innerHTML=tabs().map(([k,l])=>`<a h
  const o=['<option value="">All projects</option>',...rows('projects').sort((a,b)=>String(a.code||a.name).localeCompare(b.code||b.name)).map(p=>`<option value="${esc(p._id)}" ${p._id===ui.pf?'selected':''}>${esc(pname(p._id))}${isClosed(p.status)?' ('+esc(p.status.toLowerCase())+')':''}</option>`)];$('pf').innerHTML=o.join('')}
 function render(){renderNav();const v=view();document.body.classList.toggle('amber',!!S[v]&&S[v].c==='var(--amber)');document.documentElement.style.setProperty('--c',S[v]?S[v].c:'var(--blue)');
  if(v==='reports'){$('main').innerHTML=reportsView();return}
+ if(v==='schedule'){$('main').innerHTML=scheduleView();return}
  $('main').innerHTML=v==='overview'?overview():(v==='budget'?budgetView():'')+table(v);
  if(document.activeElement?.id==='q'){}
 }
@@ -209,7 +214,7 @@ async function del(){const b=$('del');if(b.dataset.c!=='1'){b.dataset.c='1';b.te
 function fail(err){toast(err?.status===413?'That record is too large to save.':err?.status===401?'Sign-in was rejected. Sign out and in again.':'Not saved: check your internet connection and try again.')}
 
 /* ---------- bulk entry grid ---------- */
-const BULK=['txns','field','mgmt','materials'];
+const BULK=['txns','field','mgmt','materials','tasks'];
 let bulk=null;
 const bulkFields=k=>S[k].f.filter(f=>f[2]!=='textarea'&&(FULL()||f[2]!=='money'));
 const optList=f=>{const [,, type,, opt]=f;
@@ -266,6 +271,41 @@ async function saveBulk(){const {k}=bulk;const fs=bulkFields(k);const todo=bulk.
  cache();const failed=todo.length-done.size;
  if(!failed){toast(`${done.size} saved`);closeForm();return}
  bulk.rows=bulk.rows.filter((r,i)=>!done.has(i));drawBulk();$('berr').textContent=`${done.size} saved, ${failed} could not be saved (shown below). Check your connection and press Save all again.`}
+
+/* ---------- worker schedule (forecast deployment) ---------- */
+const OFF=['Leave','Sick','Off'];
+const PAL=['#0a5cff','#00a05a','#e6261f','#b07800','#7a3cff','#00838f','#c2185b','#5d6b00'];
+const pcol=id=>{const ids=rows('projects').map(p=>p._id).sort();const i=ids.indexOf(id);return PAL[(i<0?0:i)%PAL.length]};
+const planId=(d,pid)=>d+'_'+String(pid).replace(/[^A-Za-z0-9_-]/g,'');
+const SCH=()=>{if(!ui.sch)ui.sch={from:monday(today()),days:6,mgmt:false};return ui.sch};
+const weekDays=()=>{const s=SCH();return Array.from({length:s.days},(_,i)=>addDays(s.from,i))};
+const dayLabel=d=>{const [y,m,dd]=d.split('-').map(Number);return new Date(y,m-1,dd).toLocaleDateString('en-MT',{weekday:'short',day:'numeric',month:'short'})};
+function scheduleView(){const s=SCH();const days=weekDays();const t=today();
+ const people=rows('people').filter(p=>p.active!=='Inactive'&&(p.role==='Field worker'||s.mgmt)).sort((a,b)=>(a.role||'').localeCompare(b.role||'')||String(a.name).localeCompare(b.name));
+ const projs=rows('projects').filter(p=>!isClosed(p.status));
+ const cell=(p,d)=>{const r=D.plan.get(planId(d,p._id));const v=r?(r.project||r.kind||''):'';const logged=rows('field').filter(x=>x.person===p._id&&x.date===d).reduce((a,x)=>a+fieldHrs(x),0);
+  const hi=ui.pf&&r?.project&&r.project!==ui.pf;const bg=r?.project?pcol(r.project):r?.kind?'#8a939e':'';
+  return `<td class="sc${d===t?' today':''}${hi?' dim':''}" style="${bg?`--pc:${bg}`:''}"><select data-plan="${esc(p._id)}" data-day="${d}" aria-label="${esc(p.name)} ${d}" ${canWrite?'':'disabled'}><option value=""></option>${projs.map(x=>`<option value="${esc(x._id)}" ${x._id===v?'selected':''}>${esc(pname(x._id))}</option>`).join('')}${r?.project&&!projs.some(x=>x._id===r.project)?`<option value="${esc(r.project)}" selected>${esc(pname(r.project))}</option>`:''}<option disabled>──────</option>${OFF.map(o=>`<option ${o===v?'selected':''}>${o}</option>`).join('')}</select>${logged?`<span class="lg">logged ${h(logged)} h</span>`:''}</td>`};
+ const count=(d,pid)=>people.filter(p=>{const r=D.plan.get(planId(d,p._id));return r&&(pid?r.project===pid:!!r.project)}).length;
+ const shown=ui.pf?projs.filter(p=>p._id===ui.pf):projs;
+ return `<h1>Schedule</h1><p class="sub">Plan who works where, day by day. Pick a project in each box, or Leave, Sick or Off. "Logged" shows hours already entered in Field time.</p>
+ <div class="tools"><button class="btn" id="swprev">‹ Previous week</button><button class="btn" id="swnow">This week</button><button class="btn" id="swnext">Next week ›</button>
+ <b>${dayLabel(days[0])} to ${dayLabel(days[days.length-1])}</b>
+ <label class="ck"><input type="checkbox" id="swsun" ${s.days===7?'checked':''}> Include Sunday</label><label class="ck"><input type="checkbox" id="swmg" ${s.mgmt?'checked':''}> Include management and office</label>
+ <button class="btn" id="swcopy" ${canWrite?'':'disabled'}>Copy last week into empty days</button></div>
+ ${people.length?`<div class="scroll"><table class="sched"><thead><tr><th>Worker</th>${days.map(d=>`<th class="${d===t?'today':''}">${dayLabel(d)}</th>`).join('')}<th></th></tr></thead>
+ <tbody>${people.map(p=>`<tr><th scope="row">${esc(p.name)}<span class="note">${esc(p.trade||p.role||'')}</span></th>${days.map(d=>cell(p,d)).join('')}<td><button class="btn" data-fill="${esc(p._id)}" title="Copy the first day to the rest of the week" aria-label="Fill ${esc(p.name)}'s week from the first day" ${canWrite?'':'disabled'}>Fill week</button></td></tr>`).join('')}</tbody>
+ <tfoot>${shown.map(x=>`<tr><td><span class="dot" style="--pc:${pcol(x._id)}"></span>${esc(pname(x._id))}</td>${days.map(d=>`<td class="n">${count(d,x._id)||''}</td>`).join('')}<td></td></tr>`).join('')}<tr><td>Total on projects</td>${days.map(d=>`<td class="n">${count(d)}</td>`).join('')}<td></td></tr></tfoot></table></div>`
+ :`<div class="empty">${loaded.people?'Add field workers on the People page first.':'Loading…'}</div>`}`}
+async function setPlan(pid,d,v){const id=planId(d,pid);const old=D.plan.get(id);
+ if(!v){if(!old)return;await api({col:'plan',id,delete:true});D.plan.delete(id);return}
+ const isOff=OFF.includes(v);const doc={date:d,person:pid,project:isOff?'':v,kind:isOff?v:'',updated:new Date().toISOString(),updatedBy:acct.name};
+ await api({col:'plan',id,data:doc});D.plan.set(id,doc)}
+async function planChange(sel){const v=sel.value;sel.disabled=true;try{await setPlan(sel.dataset.plan,sel.dataset.day,v);cache()}catch(e){fail(e)}render()}
+async function copyWeek(){const days=weekDays();const people=rows('people').filter(p=>p.active!=='Inactive');let n=0;
+ try{for(const p of people)for(const d of days){if(D.plan.get(planId(d,p._id)))continue;const prev=D.plan.get(planId(addDays(d,-7),p._id));if(!prev)continue;await setPlan(p._id,d,prev.project||prev.kind);n++}toast(n?`${n} days copied from last week`:'Nothing to copy: last week is empty or this week is already filled')}catch(e){fail(e)}cache();render()}
+async function fillRow(pid){const days=weekDays();const first=D.plan.get(planId(days[0],pid));if(!first){toast('Set the first day first, then repeat it.');return}
+ try{for(const d of days.slice(1))await setPlan(pid,d,first.project||first.kind);toast('Week filled')}catch(e){fail(e)}cache();render()}
 
 /* ---------- PDF reports ---------- */
 const monday=d=>{const [y,m,dd]=d.split('-').map(Number);const x=new Date(y,m-1,dd);const w=(x.getDay()+6)%7;return addDays(d,-w)};
@@ -325,6 +365,9 @@ function buildReport(){const J=window.jspdf?.jsPDF;if(!J)throw new Error('pdf');
  const open=rows('logs').filter(x=>inP(x)&&x.status!=='Resolved'&&(x.type==='Issue'||x.type==='Health & safety'||x.priority==='High'));
  y=pdfHeading(doc,y,'Open issues (all dates)');
  y=open.length?pdfTable(doc,y,['Raised','Project','Issue','Priority','Status','Assigned to'],open.map(x=>[fdate(x.date),pname(x.project),x.title,x.priority,x.status,person(x.owner)]),[0.9,1.4,2.2,0.7,0.8,1]):pdfNone(doc,y,'No open issues.');
+ const tk=rows('tasks').filter(x=>inP(x)&&x.status!=='Done'&&(!x.due||x.due<=addDays(r.to,14))).sort((a,b)=>(a.due||'9').localeCompare(b.due||'9'));
+ y=pdfHeading(doc,y,'Open tasks (due by '+fdate(addDays(r.to,14))+')');
+ y=tk.length?pdfTable(doc,y,['Due','Project','Task','Assigned to','Status','Priority'],tk.map(x=>[x.due?fdate(x.due)+(x.due<today()?' (late)':''):'',pname(x.project),x.title,person(x.owner),x.status,x.priority]),[1,1.4,2.2,1.1,0.8,0.7]):pdfNone(doc,y,'No open tasks.');
  const until=addDays(r.to,14);const mats=rows('materials').filter(x=>inP(x)&&x.needed&&x.needed<=until&&!['Delivered','On site','Returned','Cancelled'].includes(x.status)).sort((a,b)=>a.needed.localeCompare(b.needed));
  y=pdfHeading(doc,y,'Materials and tools outstanding (needed by '+fdate(until)+')');
  y=mats.length?pdfTable(doc,y,FULL()?['Needed','Project','Item','Qty','Supplier','Status','Est. cost']:['Needed','Project','Item','Qty','Supplier','Status'],mats.map(x=>{const a=[fdate(x.needed)+(x.needed<today()?' (late)':''),pname(x.project),x.item,(x.qty??'')+' '+(x.unit||''),x.supplier,x.status];if(FULL())a.push(E(num(x.cost)));return a}),FULL()?[1,1.3,1.6,0.7,1.1,0.8,0.9]:[1,1.3,1.8,0.7,1.2,0.8],{right:FULL()?[6]:[]}):pdfNone(doc,y,'Nothing outstanding.');
@@ -346,10 +389,11 @@ function csv(k){const s=S[k];const list=rows(k).filter(r=>!s.f.some(f=>f[2]==='p
 /* ---------- events ---------- */
 addEventListener('hashchange',()=>{ui.q='';render();scrollTo(0,0)});
 $('pf').addEventListener('change',e=>{ui.pf=e.target.value;try{localStorage.setItem('gc_pf',ui.pf)}catch(x){}render()});
+$('main').addEventListener('change',e=>{const t=e.target;if(t.dataset.plan)return planChange(t);if(t.id==='swsun'){SCH().days=t.checked?7:6;render()}if(t.id==='swmg'){SCH().mgmt=t.checked;render()}});
 $('main').addEventListener('input',e=>{const t=e.target;if(t.id==='q'){ui.q=t.value;const p=t.selectionStart;render();const n=$('q');n.focus();n.setSelectionRange(p,p)}if(t.id==='from'||t.id==='to'){ui[t.id]=t.value;render()}if(t.id==='rfrom'||t.id==='rto'){RP()[t.id==='rfrom'?'from':'to']=t.value}});
 $('main').addEventListener('click',e=>{const a=e.target.closest('[data-pf]');if(a){ui.pf=a.dataset.pf;return}
  const th=e.target.closest('th[data-s]');if(th){const v=view();const cur=ui.sort[v];ui.sort[v]={k:th.dataset.s,d:cur&&cur.k===th.dataset.s?-cur.d:1};render();return}
- if(e.target.id==='rpdf')return downloadReport();const pr=e.target.closest('[data-preset]');if(pr){const p=PRESETS.find(x=>x[0]===pr.dataset.preset);const [f,t]=p[2](today());ui.rp={from:f,to:t};return render()}if(e.target.id==='add')return openForm(view());if(e.target.id==='bulk')return bulkForm(view());if(e.target.id==='mst')return statusForm();if(e.target.id==='csv')return csv(view());
+ if(e.target.id==='rpdf')return downloadReport();{const sc=SCH();if(e.target.id==='swprev'){sc.from=addDays(sc.from,-7);return render()}if(e.target.id==='swnext'){sc.from=addDays(sc.from,7);return render()}if(e.target.id==='swnow'){sc.from=monday(today());return render()}if(e.target.id==='swcopy')return copyWeek();const fb=e.target.closest('[data-fill]');if(fb)return fillRow(fb.dataset.fill)}const pr=e.target.closest('[data-preset]');if(pr){const p=PRESETS.find(x=>x[0]===pr.dataset.preset);const [f,t]=p[2](today());ui.rp={from:f,to:t};return render()}if(e.target.id==='add')return openForm(view());if(e.target.id==='bulk')return bulkForm(view());if(e.target.id==='mst')return statusForm();if(e.target.id==='csv')return csv(view());
  const tr=e.target.closest('tr[data-id]');if(tr)openForm(tr.dataset.k||view(),tr.dataset.id)});
 $('main').addEventListener('keydown',e=>{if(e.key==='Enter'){const tr=e.target.closest('tr[data-id]');if(tr)openForm(tr.dataset.k||view(),tr.dataset.id)}});
 $('card').addEventListener('submit',save);

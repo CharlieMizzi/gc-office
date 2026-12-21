@@ -39,7 +39,7 @@ async function readBody(req) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
 }
 
-const OFFICE_COLS = ['projects', 'people', 'txns', 'field', 'mgmt', 'logs', 'materials', 'budget', 'suppliers', 'settings'];
+const OFFICE_COLS = ['projects', 'people', 'txns', 'field', 'mgmt', 'logs', 'materials', 'budget', 'suppliers', 'settings', 'plan', 'tasks'];
 // Full access only: whole collections, and money fields inside shared ones.
 const FULL_ONLY_COLS = ['txns', 'budget'];
 // Staff may read these but only full access may change them (e.g. the project status list).
