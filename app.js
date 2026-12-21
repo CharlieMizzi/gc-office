@@ -133,7 +133,7 @@ function table(k){const s=S[k];const hasDate=s.f.some(f=>f[2]==='date');const ha
  return `${k==='budget'?'':`<h1>${s.t}</h1><p class="sub">${s.sub}</p>`}${extra}
  <div class="tools"><input class="q" id="q" type="search" placeholder="Search ${s.t.toLowerCase()}" value="${esc(ui.q)}" aria-label="Search">
  ${hasDate?`<input type="date" id="from" value="${ui.from}" aria-label="From date"><input type="date" id="to" value="${ui.to}" aria-label="To date">`:''}
- <button class="btn p" id="add" ${canWrite?'':'disabled'}>Add ${s.one}</button>${BULK.includes(k)?`<button class="btn" id="bulk" ${canWrite?'':'disabled'}>Bulk entry</button>`:''}<button class="btn" id="csv">Export CSV</button>${k==='projects'&&FULL()?'<button class="btn p" id="mst">Edit statuses</button>':''}</div>
+ <button class="btn p" id="add" ${canWrite?'':'disabled'}>Add ${s.one}</button>${BULK.includes(k)?`<button class="btn" id="bulk" ${canWrite?'':'disabled'}>Bulk entry</button><label class="btn filebtn" ${canWrite?'':'hidden'}>Import from Excel<input type="file" id="xlsin" accept=".xlsx,.xls,.csv" class="sr"></label>`:''}<button class="btn" id="csv">Export CSV</button>${k==='projects'&&FULL()?'<button class="btn p" id="mst">Edit statuses</button>':''}</div>
  ${list.length?`<div class="scroll"><table class="stack"><thead><tr>${cols.map(c=>`<th data-s="${c.k}" class="${c.n?'n':''}">${esc(c.l)}${st.k===c.k?(st.d>0?' ▲':' ▼'):''}</th>`).join('')}</tr></thead>
  <tbody>${list.map(r=>`<tr data-id="${esc(r._id)}" tabindex="0">${cols.map(c=>`<td class="${c.n?'n':''}">${c.v?esc(c.fmt?c.fmt(c.v(r)):c.v(r)):show(k,c.k,r)}</td>`).join('')}</tr>`).join('')}</tbody>
  ${sums.some(x=>x!=null)?`<tfoot><tr>${cols.map((c,i)=>`<td class="${c.n?'n':''}">${i===0?list.length+(list.length===1?' row':' rows'):sums[i]!=null?esc(c.fmt(sums[i])):''}</td>`).join('')}</tr></tfoot>`:''}</table></div>`
@@ -214,7 +214,7 @@ async function del(){const b=$('del');if(b.dataset.c!=='1'){b.dataset.c='1';b.te
 function fail(err){toast(err?.status===413?'That record is too large to save.':err?.status===401?'Sign-in was rejected. Sign out and in again.':'Not saved: check your internet connection and try again.')}
 
 /* ---------- bulk entry grid ---------- */
-const BULK=['txns','field','mgmt','materials','tasks'];
+const BULK=['txns','field','mgmt','materials','tasks','people','suppliers','projects'];
 let bulk=null;
 const bulkFields=k=>S[k].f.filter(f=>f[2]!=='textarea'&&(FULL()||f[2]!=='money'));
 const optList=f=>{const [,, type,, opt]=f;
@@ -262,15 +262,17 @@ async function saveBulk(){const {k}=bulk;const fs=bulkFields(k);const todo=bulk.
  if(!todo.length){$('berr').textContent='Nothing to save yet.';return}
  const bad=todo.filter(([,r])=>fs.some(f=>f[3]&&(r[f[0]]===''||r[f[0]]==null)));
  $('card').querySelectorAll('tr.badrow').forEach(t=>t.classList.remove('badrow'));
- if(bad.length){bad.forEach(([i])=>$('card').querySelector(`tr[data-row="${i}"]`)?.classList.add('badrow'));$('berr').textContent=`Rows ${bad.map(([i])=>i+1).join(', ')} are missing a required (*) column.`;return}
+ if(bad.length===todo.length){bad.forEach(([i])=>$('card').querySelector(`tr[data-row="${i}"]`)?.classList.add('badrow'));$('berr').textContent=`Rows ${bad.map(([i])=>i+1).join(', ')} are missing a required (*) column.`;return}
+ const badSet=new Set(bad.map(([i])=>i));const good=todo.filter(([i])=>!badSet.has(i));
  const btn=$('bsave');btn.disabled=true;$('berr').textContent='';const done=new Set();let n=0;
- for(const [i,r] of todo){btn.textContent=`Saving ${++n} of ${todo.length}…`;const now=new Date().toISOString();const doc={};
+ for(const [i,r] of good){btn.textContent=`Saving ${++n} of ${good.length}…`;const now=new Date().toISOString();const doc={};
   for(const f of fs){let v=r[f[0]];if((f[2]==='money'||f[2]==='number')&&v!==''&&v!=null)v=num(v);doc[f[0]]=v??''}
   Object.assign(doc,{created:now,createdBy:acct.name,updated:now,updatedBy:acct.name});const id=newId();
   try{await api({col:k,id,data:doc});D[k].set(id,doc);done.add(i)}catch(e){}}
- cache();const failed=todo.length-done.size;
- if(!failed){toast(`${done.size} saved`);closeForm();return}
- bulk.rows=bulk.rows.filter((r,i)=>!done.has(i));drawBulk();$('berr').textContent=`${done.size} saved, ${failed} could not be saved (shown below). Check your connection and press Save all again.`}
+ cache();const failed=good.length-done.size;
+ if(!failed&&!bad.length){toast(`${done.size} saved`);closeForm();return}
+ bulk.rows=bulk.rows.filter((r,i)=>!done.has(i));drawBulk();$('card').querySelectorAll('tbody tr').forEach((tr,i)=>{const r=bulk.rows[i];if(r&&filled(k,r)&&fs.some(f=>f[3]&&(r[f[0]]===''||r[f[0]]==null)))tr.classList.add('badrow')});
+ $('berr').textContent=`${done.size} saved.`+(bad.length?` ${bad.length} row${bad.length===1?' is':'s are'} missing a required (*) column and ${bad.length===1?'is':'are'} still below: fill ${bad.length===1?'it':'them'} in and press Save all.`:'')+(failed?` ${failed} could not be saved: check your connection and press Save all again.`:'')}
 
 /* ---------- worker schedule (forecast deployment) ---------- */
 const OFF=['Leave','Sick','Off'];
@@ -306,6 +308,28 @@ async function copyWeek(){const days=weekDays();const people=rows('people').filt
  try{for(const p of people)for(const d of days){if(D.plan.get(planId(d,p._id)))continue;const prev=D.plan.get(planId(addDays(d,-7),p._id));if(!prev)continue;await setPlan(p._id,d,prev.project||prev.kind);n++}toast(n?`${n} days copied from last week`:'Nothing to copy: last week is empty or this week is already filled')}catch(e){fail(e)}cache();render()}
 async function fillRow(pid){const days=weekDays();const first=D.plan.get(planId(days[0],pid));if(!first){toast('Set the first day first, then repeat it.');return}
  try{for(const d of days.slice(1))await setPlan(pid,d,first.project||first.kind);toast('Week filled')}catch(e){fail(e)}cache();render()}
+
+/* ---------- import from Excel / CSV ---------- */
+const ALIAS={name:['fullname','worker','employee','company','supplier','projectname'],rate:['hourlyrate','hourlycost','costperhour','rateperhour','hourly'],phone:['mobile','tel','telephone','phoneno','contactnumber'],role:['position','type'],trade:['skill','job','occupation'],
+ email:['emailaddress','mail'],contact:['contactperson'],vatno:['vat','vatnumber'],code:['projectcode','ref','jobno'],net:['amount','netamount'],kind:['type'],party:['supplier','client'],desc:['description','details'],person:['worker','employee','name'],
+ tin:['in','timein','start'],tout:['out','timeout','finish'],title:['task'],owner:['assignedto','assignee'],item:['material','tool','description']};
+const norm=x=>String(x??'').toLowerCase().replace(/[^a-z0-9]/g,'');
+let XLSXp=null;const loadXLSX=()=>XLSXp||(XLSXp=new Promise((ok,no)=>{if(window.XLSX)return ok(window.XLSX);const sc=document.createElement('script');sc.src='vendor/xlsx.full.min.js';sc.onload=()=>ok(window.XLSX);sc.onerror=()=>{XLSXp=null;no(new Error('lib'))};document.head.appendChild(sc)}));
+async function importFile(file){const k=view();const fs=bulkFields(k);
+ try{const X=await loadXLSX();const wb=X.read(await file.arrayBuffer(),{type:'array',cellDates:true});const ws=wb.Sheets[wb.SheetNames[0]];
+  const grid=X.utils.sheet_to_json(ws,{header:1,raw:false,dateNF:'yyyy-mm-dd',defval:''}).filter(r=>r.some(c=>String(c).trim()!==''));
+  if(!grid.length){toast('That file looks empty.');return}
+  const head=grid[0].map(norm);const map=head.map(hd=>{if(!hd)return -1;return fs.findIndex(f=>norm(f[1])===hd||norm(f[0])===hd||(ALIAS[f[0]]||[]).includes(hd)||norm(f[1]).startsWith(hd)&&hd.length>3)});
+  const used=new Set();map.forEach((m,i)=>{if(m>=0&&used.has(m))map[i]=-1;else used.add(m)});
+  const hasHead=map.some(m=>m>=0);const body=hasHead?grid.slice(1):grid;const cols=hasHead?map:grid[0].map((_,i)=>i<fs.length?i:-1);
+  const d=S[k].def();const miss=[];
+  bulk={k,rows:body.map(()=>({...d}))};
+  body.forEach((line,r)=>cols.forEach((c,j)=>{if(c<0)return;const f=fs[c];const raw=String(line[j]??'').trim();const v=toVal(f,raw);if(raw&&!v)miss.push([r,c]);bulk.rows[r][f[0]]=v}));
+  ui.modal={k,bulk:1};$('card').classList.add('wide');drawBulk();$('dlg').classList.add('open');
+  miss.forEach(([r,c])=>$('card').querySelector(`[data-r="${r}"][data-c="${c}"]`)?.closest('td').classList.add('miss'));
+  const skipped=hasHead?grid[0].filter((_,i)=>map[i]<0&&String(grid[0][i]).trim()).map(String):[];
+  $('berr').textContent=[`${body.length} row${body.length===1?'':'s'} read from ${file.name}. Check them, then press Save all.`,hasHead?'':'No column headings matched, so columns were taken in the order shown.',skipped.length?`Columns not used: ${skipped.join(', ')}.`:'',miss.length?`${miss.length} value${miss.length===1?' was':'s were'} not recognised and left blank (marked in red).`:''].filter(Boolean).join(' ')}
+ catch(e){toast(e.message==='lib'?'Could not load the Excel reader. Check your connection.':'Could not read that file. Save it as .xlsx or .csv and try again.')}}
 
 /* ---------- PDF reports ---------- */
 const monday=d=>{const [y,m,dd]=d.split('-').map(Number);const x=new Date(y,m-1,dd);const w=(x.getDay()+6)%7;return addDays(d,-w)};
@@ -389,7 +413,7 @@ function csv(k){const s=S[k];const list=rows(k).filter(r=>!s.f.some(f=>f[2]==='p
 /* ---------- events ---------- */
 addEventListener('hashchange',()=>{ui.q='';render();scrollTo(0,0)});
 $('pf').addEventListener('change',e=>{ui.pf=e.target.value;try{localStorage.setItem('gc_pf',ui.pf)}catch(x){}render()});
-$('main').addEventListener('change',e=>{const t=e.target;if(t.dataset.plan)return planChange(t);if(t.id==='swsun'){SCH().days=t.checked?7:6;render()}if(t.id==='swmg'){SCH().mgmt=t.checked;render()}});
+$('main').addEventListener('change',e=>{const t=e.target;if(t.id==='xlsin'&&t.files?.[0]){const f=t.files[0];t.value='';return importFile(f)}if(t.dataset.plan)return planChange(t);if(t.id==='swsun'){SCH().days=t.checked?7:6;render()}if(t.id==='swmg'){SCH().mgmt=t.checked;render()}});
 $('main').addEventListener('input',e=>{const t=e.target;if(t.id==='q'){ui.q=t.value;const p=t.selectionStart;render();const n=$('q');n.focus();n.setSelectionRange(p,p)}if(t.id==='from'||t.id==='to'){ui[t.id]=t.value;render()}if(t.id==='rfrom'||t.id==='rto'){RP()[t.id==='rfrom'?'from':'to']=t.value}});
 $('main').addEventListener('click',e=>{const a=e.target.closest('[data-pf]');if(a){ui.pf=a.dataset.pf;return}
  const th=e.target.closest('th[data-s]');if(th){const v=view();const cur=ui.sort[v];ui.sort[v]={k:th.dataset.s,d:cur&&cur.k===th.dataset.s?-cur.d:1};render();return}

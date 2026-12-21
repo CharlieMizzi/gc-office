@@ -103,3 +103,5 @@ td.sc .lg{display:block;font-size:12px;color:var(--mute);padding-top:2px}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--pc);margin-right:6px}
 table.sched tfoot td{font-weight:600;font-size:14px}
 table.sched tfoot td.n{text-align:center}
+.filebtn{display:inline-flex;align-items:center;cursor:pointer}.filebtn:focus-within{outline:3px solid var(--amber);outline-offset:2px}
+.sr{position:absolute;opacity:0;width:1px;height:1px;overflow:hidden}
