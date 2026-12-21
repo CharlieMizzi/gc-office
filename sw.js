@@ -1,13 +1,14 @@
 /* GC Projects Office service worker.
    Network-first for our own files so deployed updates always arrive, with a
    cache fallback so the app still opens offline. Never touches /api/. */
-const CACHE = 'gc-office-v4';
+const CACHE = 'gc-office-v5';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
   './manifest.webmanifest',
+  './vendor/jspdf.umd.min.js',
   './icons/logo-mark.png',
 ];
 

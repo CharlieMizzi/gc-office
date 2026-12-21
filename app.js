@@ -79,7 +79,7 @@ const S={
 };
 const FULL=()=>acct?.role==='full';
 const tabs=()=>TABS.filter(t=>FULL()||!['txns','budget'].includes(t[0]));
-const TABS=[['overview','Overview','var(--blue)'],['projects','Projects'],['txns','Bookkeeping'],['field','Field time'],['mgmt','Management time'],['logs','Site log'],['materials','Materials & tools'],['budget','Budgets'],['suppliers','Suppliers'],['people','People']];
+const TABS=[['overview','Overview','var(--blue)'],['reports','Reports'],['projects','Projects'],['txns','Bookkeeping'],['field','Field time'],['mgmt','Management time'],['logs','Site log'],['materials','Materials & tools'],['budget','Budgets'],['suppliers','Suppliers'],['people','People']];
 
 /* ---------- state ---------- */
 const D={settings:new Map()};for(const k in S)D[k]=new Map();
@@ -102,9 +102,10 @@ function costs(pid){
 
 /* ---------- render ---------- */
 function view(){const v=(location.hash||'').slice(1);return tabs().some(t=>t[0]===v)?v:'overview'}
-function renderNav(){const v=view();$('nav').innerHTML=tabs().map(([k,l])=>`<a href="#${k}" class="${k===v?'on':''}" style="--c:${k==='overview'?'var(--blue)':S[k].c}">${l}</a>`).join('');
+function renderNav(){const v=view();$('nav').innerHTML=tabs().map(([k,l])=>`<a href="#${k}" class="${k===v?'on':''}" style="--c:${S[k]?S[k].c:'var(--blue)'}">${l}</a>`).join('');
  const o=['<option value="">All projects</option>',...rows('projects').sort((a,b)=>String(a.code||a.name).localeCompare(b.code||b.name)).map(p=>`<option value="${esc(p._id)}" ${p._id===ui.pf?'selected':''}>${esc(pname(p._id))}${isClosed(p.status)?' ('+esc(p.status.toLowerCase())+')':''}</option>`)];$('pf').innerHTML=o.join('')}
-function render(){renderNav();const v=view();document.body.classList.toggle('amber',v!=='overview'&&S[v].c==='var(--amber)');document.documentElement.style.setProperty('--c',v==='overview'?'var(--blue)':S[v].c);
+function render(){renderNav();const v=view();document.body.classList.toggle('amber',!!S[v]&&S[v].c==='var(--amber)');document.documentElement.style.setProperty('--c',S[v]?S[v].c:'var(--blue)');
+ if(v==='reports'){$('main').innerHTML=reportsView();return}
  $('main').innerHTML=v==='overview'?overview():(v==='budget'?budgetView():'')+table(v);
  if(document.activeElement?.id==='q'){}
 }
@@ -266,6 +267,73 @@ async function saveBulk(){const {k}=bulk;const fs=bulkFields(k);const todo=bulk.
  if(!failed){toast(`${done.size} saved`);closeForm();return}
  bulk.rows=bulk.rows.filter((r,i)=>!done.has(i));drawBulk();$('berr').textContent=`${done.size} saved, ${failed} could not be saved (shown below). Check your connection and press Save all again.`}
 
+/* ---------- PDF reports ---------- */
+const monday=d=>{const [y,m,dd]=d.split('-').map(Number);const x=new Date(y,m-1,dd);const w=(x.getDay()+6)%7;return addDays(d,-w)};
+const monthStart=(d,o=0)=>{const [y,m]=d.split('-').map(Number);const x=new Date(y,m-1+o,1);return x.getFullYear()+'-'+pad(x.getMonth()+1)+'-01'};
+const RP=()=>{if(!ui.rp){const t=today();ui.rp={from:monday(t),to:t}}return ui.rp};
+const PRESETS=[['week','This week',t=>[monday(t),t]],['lweek','Last week',t=>[addDays(monday(t),-7),addDays(monday(t),-1)]],['month','This month',t=>[monthStart(t),t]],['lmonth','Last month',t=>[monthStart(t,-1),addDays(monthStart(t),-1)]]];
+function reportsView(){const r=RP();
+ return `<h1>Reports</h1><p class="sub">Make a PDF report for one project or all projects over a period. ${FULL()?'It includes costs, revenue and budget.':'It covers hours, site log, issues and materials.'}</p>
+ <div class="tools">${PRESETS.map(([id,l])=>`<button class="btn" data-preset="${id}">${l}</button>`).join('')}</div>
+ <div class="tools"><label class="note">From <input type="date" id="rfrom" value="${r.from}"></label><label class="note">To <input type="date" id="rto" value="${r.to}"></label>
+ <span class="note">Project: <b>${ui.pf?esc(pname(ui.pf)):'All projects'}</b> (change it with the picker at the top)</span></div>
+ <div class="tools"><button class="btn p" id="rpdf">Download PDF report</button></div>
+ <p class="note" id="rmsg"></p>`}
+function inRange(d){const r=RP();return d&&d>=r.from&&d<=r.to}
+function pdfTable(doc,y,head,rows,widths,opts={}){const L=40,W=515,lh=12;const ws=widths.map(w=>w/widths.reduce((a,b)=>a+b,0)*W);
+ const right=opts.right||[];const fs=opts.size||9;
+ const drawHead=()=>{doc.setFont('helvetica','bold');doc.setFontSize(fs);const hs=head.map((h,i)=>doc.splitTextToSize(String(h),ws[i]-8));const hh=Math.max(...hs.map(c=>c.length))*11+5;doc.setFillColor(238,240,243);doc.rect(L,y-10,W,hh,'F');let x=L;hs.forEach((h,i)=>{doc.text(h,right.includes(i)?x+ws[i]-4:x+4,y,{align:right.includes(i)?'right':'left'});x+=ws[i]});y+=hh;doc.setFont('helvetica','normal');doc.setFontSize(fs)};
+ drawHead();
+ for(const row of rows){const cells=row.map((c,i)=>doc.splitTextToSize(String(c??''),ws[i]-8));const hgt=Math.max(...cells.map(c=>c.length))*lh+4;
+  if(y+hgt>800){doc.addPage();y=50;drawHead()}
+  let x=L;cells.forEach((c,i)=>{doc.text(c,right.includes(i)?x+ws[i]-4:x+4,y,{align:right.includes(i)?'right':'left'});x+=ws[i]});
+  y+=hgt;doc.setDrawColor(225);doc.line(L,y-lh+2,L+W,y-lh+2)}
+ if(opts.total){doc.setFont('helvetica','bold');let x=L;opts.total.forEach((c,i)=>{if(c!=null&&c!=='')doc.text(String(c),right.includes(i)?x+ws[i]-4:x+4,y,{align:right.includes(i)?'right':'left'});x+=ws[i]});doc.setFont('helvetica','normal');y+=lh}
+ return y+10}
+function pdfHeading(doc,y,t){if(y>740){doc.addPage();y=50}doc.setFont('helvetica','bold');doc.setFontSize(13);doc.text(t,40,y);doc.setFont('helvetica','normal');doc.setFontSize(9);return y+16}
+function pdfNone(doc,y,t){doc.setFontSize(9);doc.setTextColor(110);doc.text(t,40,y);doc.setTextColor(0);return y+18}
+const E=n=>(n<0?'-€':'€')+(Math.round(Math.abs(n||0)*100)/100).toLocaleString('en-MT',{minimumFractionDigits:2,maximumFractionDigits:2});
+function buildReport(){const J=window.jspdf?.jsPDF;if(!J)throw new Error('pdf');const doc=new J({unit:'pt',format:'a4'});const r=RP();const pid=ui.pf;const inP=x=>!pid||x.project===pid;
+ // header band
+ doc.setFillColor(14,17,22);doc.rect(0,0,595,78,'F');doc.setTextColor(255);doc.setFont('helvetica','bold');doc.setFontSize(18);doc.text('GC Projects report',40,36);
+ doc.setFont('helvetica','normal');doc.setFontSize(10);doc.text(`${pid?pname(pid):'All projects'}  ·  ${fdate(r.from)} to ${fdate(r.to)}`,40,56);
+ doc.text(`Prepared by ${acct.name} on ${fdate(today())}`,555,56,{align:'right'});doc.setTextColor(0);let y=110;
+ const field=rows('field').filter(x=>inP(x)&&inRange(x.date)).sort((a,b)=>a.date.localeCompare(b.date));
+ const mgmt=rows('mgmt').filter(x=>inP(x)&&inRange(x.date)).sort((a,b)=>a.date.localeCompare(b.date));
+ const txns=FULL()?rows('txns').filter(x=>inP(x)&&inRange(x.date)).sort((a,b)=>a.date.localeCompare(b.date)):[];
+ const fh=field.reduce((a,x)=>a+fieldHrs(x),0),mh=mgmt.reduce((a,x)=>a+num(x.hours),0);
+ if(FULL()){const lab=field.reduce((a,x)=>a+fieldHrs(x)*rate(x.person),0)+mgmt.reduce((a,x)=>a+num(x.hours)*rate(x.person),0);
+  let rev=0,exp=0;txns.forEach(x=>x.kind==='Revenue'?rev+=num(x.net):exp+=num(x.net));
+  y=pdfHeading(doc,y,'Summary for the period');
+  y=pdfTable(doc,y,['Revenue','Expenses','Labour cost','Total cost','Revenue less cost'],[[E(rev),E(exp),E(lab),E(exp+lab),E(rev-exp-lab)]],[1,1,1,1,1.2],{right:[0,1,2,3,4]});
+  if(pid){const c=costs(pid);const p=D.projects.get(pid)||{};y=pdfHeading(doc,y,'Project to date');
+   y=pdfTable(doc,y,['Contract value','Budget','Cost to date','Budget used','Revenue to date'],[[E(num(p.value)),E(c.bud),E(c.cost),c.bud?Math.round(c.cost/c.bud*100)+'%':'-',E(c.rev)]],[1,1,1,0.8,1],{right:[0,1,2,3,4]})}}
+ y=pdfHeading(doc,y,'Hours by person');const by={};
+ field.forEach(x=>{const n=person(x.person)||'Unknown';by[n]=by[n]||{f:0,m:0,c:0};by[n].f+=fieldHrs(x);by[n].c+=fieldHrs(x)*rate(x.person)});
+ mgmt.forEach(x=>{const n=person(x.person)||'Unknown';by[n]=by[n]||{f:0,m:0,c:0};by[n].m+=num(x.hours);by[n].c+=num(x.hours)*rate(x.person)});
+ const bp=Object.entries(by).sort((a,b)=>(b[1].f+b[1].m)-(a[1].f+a[1].m));
+ y=bp.length?pdfTable(doc,y,FULL()?['Person','Field hours','Management hours','Labour cost']:['Person','Field hours','Management hours'],bp.map(([n,v])=>FULL()?[n,h(v.f),h(v.m),E(v.c)]:[n,h(v.f),h(v.m)]),FULL()?[2,1,1,1]:[2,1,1],{right:[1,2,3],total:FULL()?['Total',h(fh),h(mh),E(bp.reduce((a,[,v])=>a+v.c,0))]:['Total',h(fh),h(mh)]}):pdfNone(doc,y,'No time recorded in this period.');
+ if(FULL()){y=pdfHeading(doc,y,'Bookkeeping');
+  y=txns.length?pdfTable(doc,y,['Date','Type','Project','Category','Supplier / client','Description','Net','VAT','Payment'],txns.map(x=>[fdate(x.date),x.kind,pname(x.project),x.category,x.party,x.desc,E(num(x.net)),E(num(x.vat)),x.status]),[1.05,0.85,1.4,1,1.2,1.5,1.05,0.85,0.8],{right:[6,7],size:8}):pdfNone(doc,y,'No transactions in this period.')}
+ y=pdfHeading(doc,y,'Field time');
+ y=field.length?pdfTable(doc,y,['Date','Worker','Project','In','Out','Hours','Work done'],field.map(x=>[fdate(x.date),person(x.person),pname(x.project),x.tin,x.tout,h(fieldHrs(x)),x.task]),[0.9,1.2,1.5,0.5,0.5,0.6,1.8],{right:[5],total:['Total','','','','',h(fh),'']}):pdfNone(doc,y,'No field time in this period.');
+ y=pdfHeading(doc,y,'Management time');
+ y=mgmt.length?pdfTable(doc,y,['Date','Name','Project','Activity','Hours','Notes'],mgmt.map(x=>[fdate(x.date),person(x.person),pname(x.project),x.activity,h(num(x.hours)),x.notes]),[0.9,1.2,1.5,1.1,0.6,1.8],{right:[4],total:['Total','','','',h(mh),'']}):pdfNone(doc,y,'No management time in this period.');
+ const logs=rows('logs').filter(x=>inP(x)&&inRange(x.date)).sort((a,b)=>a.date.localeCompare(b.date));
+ y=pdfHeading(doc,y,'Site log');
+ y=logs.length?pdfTable(doc,y,['Date','Project','Type','Title','Details','Status'],logs.map(x=>[fdate(x.date),pname(x.project),x.type,x.title,x.detail,x.status]),[0.9,1.3,0.9,1.3,2.4,0.8]):pdfNone(doc,y,'No site log entries in this period.');
+ const open=rows('logs').filter(x=>inP(x)&&x.status!=='Resolved'&&(x.type==='Issue'||x.type==='Health & safety'||x.priority==='High'));
+ y=pdfHeading(doc,y,'Open issues (all dates)');
+ y=open.length?pdfTable(doc,y,['Raised','Project','Issue','Priority','Status','Assigned to'],open.map(x=>[fdate(x.date),pname(x.project),x.title,x.priority,x.status,person(x.owner)]),[0.9,1.4,2.2,0.7,0.8,1]):pdfNone(doc,y,'No open issues.');
+ const until=addDays(r.to,14);const mats=rows('materials').filter(x=>inP(x)&&x.needed&&x.needed<=until&&!['Delivered','On site','Returned','Cancelled'].includes(x.status)).sort((a,b)=>a.needed.localeCompare(b.needed));
+ y=pdfHeading(doc,y,'Materials and tools outstanding (needed by '+fdate(until)+')');
+ y=mats.length?pdfTable(doc,y,FULL()?['Needed','Project','Item','Qty','Supplier','Status','Est. cost']:['Needed','Project','Item','Qty','Supplier','Status'],mats.map(x=>{const a=[fdate(x.needed)+(x.needed<today()?' (late)':''),pname(x.project),x.item,(x.qty??'')+' '+(x.unit||''),x.supplier,x.status];if(FULL())a.push(E(num(x.cost)));return a}),FULL()?[1,1.3,1.6,0.7,1.1,0.8,0.9]:[1,1.3,1.8,0.7,1.2,0.8],{right:FULL()?[6]:[]}):pdfNone(doc,y,'Nothing outstanding.');
+ const n=doc.getNumberOfPages();for(let i=1;i<=n;i++){doc.setPage(i);doc.setFontSize(8);doc.setTextColor(120);doc.text(`Page ${i} of ${n}`,555,825,{align:'right'});doc.text(FULL()?'Confidential: contains financial information':'GC Projects Office',40,825);doc.setTextColor(0)}
+ const name=`gc-report-${pid?(D.projects.get(pid)?.code||D.projects.get(pid)?.name||'project').replace(/\W+/g,'-'):'all'}-${r.from}-to-${r.to}.pdf`;
+ return {doc,name}}
+async function downloadReport(){const m=$('rmsg');try{const {doc,name}=buildReport();doc.save(name);m.textContent='Report downloaded: '+name}
+ catch(e){m.textContent=e.message==='pdf'?'The PDF tool is still loading. Try again in a moment.':'Could not make the report.'}}
+
 /* ---------- CSV ---------- */
 function csv(k){const s=S[k];const list=rows(k).filter(r=>!s.f.some(f=>f[2]==='project')||inPf(r));
  const cell=v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
@@ -278,10 +346,10 @@ function csv(k){const s=S[k];const list=rows(k).filter(r=>!s.f.some(f=>f[2]==='p
 /* ---------- events ---------- */
 addEventListener('hashchange',()=>{ui.q='';render();scrollTo(0,0)});
 $('pf').addEventListener('change',e=>{ui.pf=e.target.value;try{localStorage.setItem('gc_pf',ui.pf)}catch(x){}render()});
-$('main').addEventListener('input',e=>{const t=e.target;if(t.id==='q'){ui.q=t.value;const p=t.selectionStart;render();const n=$('q');n.focus();n.setSelectionRange(p,p)}if(t.id==='from'||t.id==='to'){ui[t.id]=t.value;render()}});
+$('main').addEventListener('input',e=>{const t=e.target;if(t.id==='q'){ui.q=t.value;const p=t.selectionStart;render();const n=$('q');n.focus();n.setSelectionRange(p,p)}if(t.id==='from'||t.id==='to'){ui[t.id]=t.value;render()}if(t.id==='rfrom'||t.id==='rto'){RP()[t.id==='rfrom'?'from':'to']=t.value}});
 $('main').addEventListener('click',e=>{const a=e.target.closest('[data-pf]');if(a){ui.pf=a.dataset.pf;return}
  const th=e.target.closest('th[data-s]');if(th){const v=view();const cur=ui.sort[v];ui.sort[v]={k:th.dataset.s,d:cur&&cur.k===th.dataset.s?-cur.d:1};render();return}
- if(e.target.id==='add')return openForm(view());if(e.target.id==='bulk')return bulkForm(view());if(e.target.id==='mst')return statusForm();if(e.target.id==='csv')return csv(view());
+ if(e.target.id==='rpdf')return downloadReport();const pr=e.target.closest('[data-preset]');if(pr){const p=PRESETS.find(x=>x[0]===pr.dataset.preset);const [f,t]=p[2](today());ui.rp={from:f,to:t};return render()}if(e.target.id==='add')return openForm(view());if(e.target.id==='bulk')return bulkForm(view());if(e.target.id==='mst')return statusForm();if(e.target.id==='csv')return csv(view());
  const tr=e.target.closest('tr[data-id]');if(tr)openForm(tr.dataset.k||view(),tr.dataset.id)});
 $('main').addEventListener('keydown',e=>{if(e.key==='Enter'){const tr=e.target.closest('tr[data-id]');if(tr)openForm(tr.dataset.k||view(),tr.dataset.id)}});
 $('card').addEventListener('submit',save);
