@@ -90,7 +90,7 @@ const D={settings:new Map(),plan:new Map()};for(const k in S)D[k]=new Map();
 const ALL=()=>[...Object.keys(S),'settings','plan'];
 const loaded={};let canWrite=true;
 const ui={q:'',from:'',to:'',sort:{},pf:'',modal:null};
-try{ui.pf=localStorage.getItem('gc_pf')||''}catch(e){}
+try{ui.pf=localStorage.getItem('gc_pf')||'';ui.group=!!localStorage.getItem('gc_grp')}catch(e){}
 
 /* ---------- cost maths ---------- */
 function costs(pid){
@@ -124,6 +124,10 @@ function table(k){const s=S[k];const hasDate=s.f.some(f=>f[2]==='date');const ha
  const sc=cols.find(c=>c.k===st.k)||cols[0];const val=r=>sc.v?sc.v(r):(field(k,sc.k)?.[2]==='project'?pname(r[sc.k]):field(k,sc.k)?.[2]==='person'?person(r[sc.k]):r[sc.k]??'');
  list.sort((a,b)=>{const x=val(a),y=val(b);return (typeof x==='number'?x-y:String(x).localeCompare(String(y)))*st.d});
  const sums=cols.map(c=>c.n&&c.fmt?list.reduce((t,r)=>t+c.v(r),0):null);
+ const tbl=L=>{const S2=cols.map(c=>c.n&&c.fmt?L.reduce((t,r)=>t+c.v(r),0):null);return `<div class="scroll"><table class="stack"><thead><tr>${cols.map(c=>`<th data-s="${c.k}" class="${c.n?'n':''}">${esc(c.l)}${st.k===c.k?(st.d>0?' ▲':' ▼'):''}</th>`).join('')}</tr></thead>
+ <tbody>${L.map(r=>`<tr data-id="${esc(r._id)}" tabindex="0">${cols.map(c=>`<td class="${c.n?'n':''}">${c.v?esc(c.fmt?c.fmt(c.v(r)):c.v(r)):show(k,c.k,r)}</td>`).join('')}</tr>`).join('')}</tbody>
+ ${S2.some(x=>x!=null)?`<tfoot><tr>${cols.map((c,i)=>`<td class="${c.n?'n':''}">${i===0?L.length+(L.length===1?' row':' rows'):S2[i]!=null?esc(c.fmt(S2[i])):''}</td>`).join('')}</tr></tfoot>`:''}</table></div>`};
+ const groups=L=>{const m=new Map();L.forEach(r=>{const p=r.project||'';if(!m.has(p))m.set(p,[]);m.get(p).push(r)});return [...m.entries()].sort((a,b)=>(a[0]?pname(a[0]):'~').localeCompare(b[0]?pname(b[0]):'~'))};
  let extra='';
  if(k==='txns'){let e=0,r=0;list.forEach(x=>x.kind==='Revenue'?r+=num(x.net):e+=num(x.net));extra=`<div class="kpis"><div class="kpi" style="--k:var(--green)"><b>${eur(r)}</b><span>Revenue (net)</span></div><div class="kpi" style="--k:var(--red)"><b>${eur(e)}</b><span>Expenses (net)</span></div><div class="kpi" style="--k:var(--blue)"><b>${eur(r-e)}</b><span>Difference</span></div><div class="kpi" style="--k:var(--amber)"><b>${eur(list.filter(x=>x.status==='Unpaid'||x.status==='Part paid').reduce((t,x)=>t+tot(x),0))}</b><span>Unpaid / part paid (gross)</span></div></div>`}
  if(k==='field'||k==='mgmt'){const by={};list.forEach(r=>{const n=person(r.person)||'Unknown';by[n]=(by[n]||0)+(k==='field'?fieldHrs(r):num(r.hours))});const mx=Math.max(1,...Object.values(by));const ent=Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,12);
@@ -133,10 +137,9 @@ function table(k){const s=S[k];const hasDate=s.f.some(f=>f[2]==='date');const ha
  return `${k==='budget'?'':`<h1>${s.t}</h1><p class="sub">${s.sub}</p>`}${extra}
  <div class="tools"><input class="q" id="q" type="search" placeholder="Search ${s.t.toLowerCase()}" value="${esc(ui.q)}" aria-label="Search">
  ${hasDate?`<input type="date" id="from" value="${ui.from}" aria-label="From date"><input type="date" id="to" value="${ui.to}" aria-label="To date">`:''}
+ ${hasProj?`<select id="tpf" aria-label="Project"><option value="">All projects</option>${rows('projects').filter(p=>!isClosed(p.status)||p._id===ui.pf).sort((a,b)=>pname(a._id).localeCompare(pname(b._id))).map(p=>`<option value="${esc(p._id)}" ${p._id===ui.pf?'selected':''}>${esc(pname(p._id))}</option>`).join('')}</select><label class="ck"><input type="checkbox" id="tgrp" ${ui.group?'checked':''}> Group by project</label>`:''}
  <button class="btn p" id="add" ${canWrite?'':'disabled'}>Add ${s.one}</button>${BULK.includes(k)?`<button class="btn" id="bulk" ${canWrite?'':'disabled'}>Bulk entry</button><label class="btn filebtn" ${canWrite?'':'hidden'}>Import from Excel<input type="file" id="xlsin" accept=".xlsx,.xls,.csv" class="sr"></label>`:''}<button class="btn" id="csv">Export CSV</button>${k==='projects'&&FULL()?'<button class="btn p" id="mst">Edit statuses</button>':''}</div>
- ${list.length?`<div class="scroll"><table class="stack"><thead><tr>${cols.map(c=>`<th data-s="${c.k}" class="${c.n?'n':''}">${esc(c.l)}${st.k===c.k?(st.d>0?' ▲':' ▼'):''}</th>`).join('')}</tr></thead>
- <tbody>${list.map(r=>`<tr data-id="${esc(r._id)}" tabindex="0">${cols.map(c=>`<td class="${c.n?'n':''}">${c.v?esc(c.fmt?c.fmt(c.v(r)):c.v(r)):show(k,c.k,r)}</td>`).join('')}</tr>`).join('')}</tbody>
- ${sums.some(x=>x!=null)?`<tfoot><tr>${cols.map((c,i)=>`<td class="${c.n?'n':''}">${i===0?list.length+(list.length===1?' row':' rows'):sums[i]!=null?esc(c.fmt(sums[i])):''}</td>`).join('')}</tr></tfoot>`:''}</table></div>`
+ ${list.length?(ui.group&&hasProj?groups(list).map(([pid,g])=>`<h2 class="grp"><span class="dot" style="--pc:${pid?pcol(pid):'#8a939e'}"></span>${esc(pid?pname(pid):'No project')} <span class="note">${g.length} ${g.length===1?esc(s.one):esc(s.one)+'s'}${k==='tasks'?' · '+g.filter(x=>x.status!=='Done').length+' open':''}</span></h2>`+tbl(g)).join(''):tbl(list))
  :`<div class="empty">${loaded[k]?`Nothing here yet${ui.q||ui.from||ui.to||ui.pf?' for this filter':''}. Use “Add ${s.one}” to start.`:'Loading…'}</div>`}`}
 
 function overview(){if(!FULL())return staffOverview();const pid=ui.pf;const C=costs(pid);const t=today(),w=addDays(t,7);
@@ -413,7 +416,7 @@ function csv(k){const s=S[k];const list=rows(k).filter(r=>!s.f.some(f=>f[2]==='p
 /* ---------- events ---------- */
 addEventListener('hashchange',()=>{ui.q='';render();scrollTo(0,0)});
 $('pf').addEventListener('change',e=>{ui.pf=e.target.value;try{localStorage.setItem('gc_pf',ui.pf)}catch(x){}render()});
-$('main').addEventListener('change',e=>{const t=e.target;if(t.id==='xlsin'&&t.files?.[0]){const f=t.files[0];t.value='';return importFile(f)}if(t.dataset.plan)return planChange(t);if(t.id==='swsun'){SCH().days=t.checked?7:6;render()}if(t.id==='swmg'){SCH().mgmt=t.checked;render()}});
+$('main').addEventListener('change',e=>{const t=e.target;if(t.id==='tpf'){ui.pf=t.value;try{localStorage.setItem('gc_pf',ui.pf)}catch(x){}return render()}if(t.id==='tgrp'){ui.group=t.checked;try{localStorage.setItem('gc_grp',ui.group?'1':'')}catch(x){}return render()}if(t.id==='xlsin'&&t.files?.[0]){const f=t.files[0];t.value='';return importFile(f)}if(t.dataset.plan)return planChange(t);if(t.id==='swsun'){SCH().days=t.checked?7:6;render()}if(t.id==='swmg'){SCH().mgmt=t.checked;render()}});
 $('main').addEventListener('input',e=>{const t=e.target;if(t.id==='q'){ui.q=t.value;const p=t.selectionStart;render();const n=$('q');n.focus();n.setSelectionRange(p,p)}if(t.id==='from'||t.id==='to'){ui[t.id]=t.value;render()}if(t.id==='rfrom'||t.id==='rto'){RP()[t.id==='rfrom'?'from':'to']=t.value}});
 $('main').addEventListener('click',e=>{const a=e.target.closest('[data-pf]');if(a){ui.pf=a.dataset.pf;return}
  const th=e.target.closest('th[data-s]');if(th){const v=view();const cur=ui.sort[v];ui.sort[v]={k:th.dataset.s,d:cur&&cur.k===th.dataset.s?-cur.d:1};render();return}

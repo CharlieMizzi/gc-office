@@ -105,3 +105,4 @@ table.sched tfoot td{font-weight:600;font-size:14px}
 table.sched tfoot td.n{text-align:center}
 .filebtn{display:inline-flex;align-items:center;cursor:pointer}.filebtn:focus-within{outline:3px solid var(--amber);outline-offset:2px}
 .sr{position:absolute;opacity:0;width:1px;height:1px;overflow:hidden}
+h2.grp{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:18px;margin:22px 0 6px}h2.grp .note{font-weight:400;margin-left:8px}
