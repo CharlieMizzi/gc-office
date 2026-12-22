@@ -124,6 +124,11 @@ function costs(pid){
 
 /* ---------- render ---------- */
 function view(){const v=(location.hash||'').slice(1);return tabs().some(t=>t[0]===v)?v:'overview'}
+/* side menu on computers: slides in and out, remembered per device */
+{const b=document.body;let on='1';try{on=localStorage.getItem('gc_side')??'1'}catch(x){}b.classList.toggle('side',on==='1');
+ const bar=document.querySelector('header .bar');const fit=()=>document.documentElement.style.setProperty('--hh',bar.offsetHeight+'px');fit();try{new ResizeObserver(fit).observe(bar)}catch(x){addEventListener('resize',fit)}
+ const m=$('menu');const sync=()=>m.setAttribute('aria-expanded',b.classList.contains('side')?'true':'false');sync();
+ m.addEventListener('click',()=>{b.classList.toggle('side');sync();try{localStorage.setItem('gc_side',b.classList.contains('side')?'1':'0')}catch(x){}})}
 function renderNav(){const v=view();$('nav').innerHTML=tabs().map(([k,l])=>`<a href="#${k}" class="${k===v?'on':''}" style="--c:${S[k]?S[k].c:'var(--blue)'}">${l}</a>`).join('');
  const o=['<option value="">All projects</option>',...rows('projects').sort((a,b)=>String(a.code||a.name).localeCompare(b.code||b.name)).map(p=>`<option value="${esc(p._id)}" ${p._id===ui.pf?'selected':''}>${esc(pname(p._id))}${isClosed(p.status)?' ('+esc(p.status.toLowerCase())+')':''}</option>`)];$('pf').innerHTML=o.join('')}
 function render(){renderNav();const v=view();document.body.classList.toggle('amber',!!S[v]&&S[v].c==='var(--amber)');document.documentElement.style.setProperty('--c',S[v]?S[v].c:'var(--blue)');

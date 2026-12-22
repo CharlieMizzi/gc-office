@@ -118,3 +118,18 @@ h2.grp{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:18px;mar
 table.bulk input[type=checkbox]{min-width:0;width:22px;height:22px;min-height:0;display:block;margin:auto}
 .rsec{display:flex;flex-wrap:wrap;gap:8px 18px;margin:0 0 14px}.rsec .ckf{display:inline-flex;align-items:center;gap:8px;min-height:40px;font-size:15px;cursor:pointer}
 ul.note{margin:4px 0 12px;padding-left:20px}
+/* computers: sliding side menu instead of the tab row (phones keep the tabs on top) */
+#menu{display:none;font-size:20px;line-height:1;padding:8px 12px;min-height:44px}
+@media(min-width:900px){
+ #menu{display:inline-flex;align-items:center}
+ header{position:sticky;top:0;z-index:8}
+ .bar{max-width:none;padding:12px 20px}
+ nav{position:fixed;top:var(--hh,70px);left:0;bottom:0;width:224px;margin:0;max-width:none;padding:14px 10px 24px;flex-direction:column;gap:2px;overflow-y:auto;background:var(--top);border-top:1px solid #222a35;transform:translateX(-100%);transition:transform .25s ease;z-index:8}
+ body.side nav{transform:none}
+ nav a{border-radius:8px;border-bottom:0;border-left:4px solid transparent;padding:10px 14px}
+ nav a.on{border-left-color:var(--c);background:#1c222b}
+ main,body>p.note{transition:margin-left .25s ease}
+ body.side main{margin-left:max(224px,calc((100vw - 1240px)/2))}
+ body.side>p.note{margin-left:224px}
+}
+@media(min-width:900px) and (prefers-reduced-motion:reduce){nav,main,body>p.note{transition:none}}
