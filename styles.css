@@ -124,15 +124,13 @@ ul.note{margin:4px 0 12px;padding-left:20px}
  #menu{display:inline-flex;align-items:center}
  header{position:sticky;top:0;z-index:8}
  .bar{max-width:none;padding:12px 20px}
- nav{position:fixed;top:var(--hh,70px);left:0;bottom:0;width:224px;margin:0;max-width:none;padding:14px 10px 24px;flex-direction:column;gap:2px;overflow-y:auto;background:var(--top);border-top:1px solid #222a35;transform:translateX(-100%);transition:transform .25s ease;z-index:8}
+ nav{position:fixed;top:var(--hh,70px);left:0;bottom:0;width:224px;margin:0;max-width:none;padding:14px 10px 24px;flex-direction:column;gap:2px;overflow-y:auto;background:var(--top);border-top:1px solid #222a35;transform:translateX(-100%);transition:transform .25s ease;z-index:8;box-shadow:none}
+ body.side nav{box-shadow:6px 0 24px rgba(0,0,0,.35)}
  body.side nav{transform:none}
  nav a{border-radius:8px;border-bottom:0;border-left:4px solid transparent;padding:10px 14px}
  nav a.on{border-left-color:var(--c);background:#1c222b}
- main,body>p.note{transition:margin-left .25s ease}
- body.side main{margin-left:max(224px,calc((100vw - 1240px)/2))}
- body.side>p.note{margin-left:224px}
 }
-@media(min-width:900px) and (prefers-reduced-motion:reduce){nav,main,body>p.note{transition:none}}
+@media(min-width:900px) and (prefers-reduced-motion:reduce){nav{transition:none}}
 /* Move tools dialog */
 .mvh{display:flex;align-items:center;gap:10px;font-weight:700;margin:14px 0 8px}.mvh b{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--c);color:#111;font-size:15px}
 .mvlist{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:10px}

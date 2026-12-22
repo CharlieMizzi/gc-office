@@ -124,11 +124,18 @@ function costs(pid){
 
 /* ---------- render ---------- */
 function view(){const v=(location.hash||'').slice(1);return tabs().some(t=>t[0]===v)?v:'overview'}
-/* side menu on computers: slides in and out, remembered per device */
-{const b=document.body;let on='1';try{on=localStorage.getItem('gc_side')??'1'}catch(x){}b.classList.toggle('side',on==='1');
- const bar=document.querySelector('header .bar');const fit=()=>document.documentElement.style.setProperty('--hh',bar.offsetHeight+'px');fit();try{new ResizeObserver(fit).observe(bar)}catch(x){addEventListener('resize',fit)}
- const m=$('menu');const sync=()=>m.setAttribute('aria-expanded',b.classList.contains('side')?'true':'false');sync();
- m.addEventListener('click',()=>{b.classList.toggle('side');sync();try{localStorage.setItem('gc_side',b.classList.contains('side')?'1':'0')}catch(x){}})}
+/* side menu on computers: slides over the page from the left. Opens with the
+   menu button (or the mouse at the left edge) and slides away by itself once
+   you pick a page, click in the page or start typing. */
+{const b=document.body;const bar=document.querySelector('header .bar');const fit=()=>document.documentElement.style.setProperty('--hh',bar.offsetHeight+'px');fit();try{new ResizeObserver(fit).observe(bar)}catch(x){addEventListener('resize',fit)}
+ const m=$('menu'),nav=$('nav');const wide=()=>matchMedia('(min-width:900px)').matches;
+ const set=on=>{b.classList.toggle('side',on);m.setAttribute('aria-expanded',on?'true':'false')};set(false);
+ m.addEventListener('click',e=>{e.stopPropagation();set(!b.classList.contains('side'))});
+ nav.addEventListener('click',e=>{if(e.target.closest('a'))set(false)});
+ document.addEventListener('pointerdown',e=>{if(b.classList.contains('side')&&!nav.contains(e.target)&&e.target!==m&&!m.contains(e.target))set(false)},true);
+ document.addEventListener('keydown',e=>{if(b.classList.contains('side')&&!nav.contains(e.target))set(false)},true);
+ let t;document.addEventListener('pointermove',e=>{if(!wide()||e.pointerType!=='mouse')return;clearTimeout(t);if(e.clientX<6&&e.clientY>bar.offsetHeight&&!b.classList.contains('side')&&!$('dlg').classList.contains('open'))t=setTimeout(()=>set(true),250)});
+ let u;nav.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'&&wide())u=setTimeout(()=>set(false),600)});nav.addEventListener('pointerenter',()=>clearTimeout(u))}
 function renderNav(){const v=view();$('nav').innerHTML=tabs().map(([k,l])=>`<a href="#${k}" class="${k===v?'on':''}" style="--c:${S[k]?S[k].c:'var(--blue)'}">${l}</a>`).join('');
  const o=['<option value="">All projects</option>',...rows('projects').sort((a,b)=>String(a.code||a.name).localeCompare(b.code||b.name)).map(p=>`<option value="${esc(p._id)}" ${p._id===ui.pf?'selected':''}>${esc(pname(p._id))}${isClosed(p.status)?' ('+esc(p.status.toLowerCase())+')':''}</option>`)];$('pf').innerHTML=o.join('')}
 function render(){renderNav();const v=view();document.body.classList.toggle('amber',!!S[v]&&S[v].c==='var(--amber)');document.documentElement.style.setProperty('--c',S[v]?S[v].c:'var(--blue)');
