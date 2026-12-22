@@ -18,6 +18,7 @@ const fieldHrs=r=>{const a=mins(r.tin),b=mins(r.tout);if(a==null||b==null)return
 const rate=id=>num(D.people.get(id)?.rate);
 const pname=id=>{const p=D.projects.get(id);return p?((p.code?p.code+' · ':'')+p.name):''};
 const person=id=>Array.isArray(id)?id.map(x=>D.people.get(x)?.name||'').filter(Boolean).join(', '):(D.people.get(id)?.name||'');
+const permitTag=r=>!r.permit?'':r.permitDone?'<span class="tag g">Permit done</span>':'<span class="tag r">Permit needed</span>';
 const supPhone=n=>{const x=rows('suppliers').find(s=>String(s.name).toLowerCase()===String(n||'').toLowerCase());return x?.phone||''};
 const isPer=t=>t==='person'||t==='people';
 const ids=v=>Array.isArray(v)?v:(v?[v]:[]);
@@ -27,7 +28,7 @@ const toast=m=>{const t=$('toast');t.textContent=m;t.style.display='block';clear
 const field=(k,key)=>S[k].f.find(f=>f[0]===key);
 const show=(k,key,r)=>{const f=field(k,key);const v=r[key];if(!f)return esc(v);
   if(k==='projects'&&key==='status'&&v)return `<span class="tag ${stat(v)?.color??''}">${esc(v)}</span>`;
-  switch(f[2]){case'date':return esc(fdate(v));case'project':return esc(pname(v));case'person':case'people':return esc(person(v));case'money':return v===''||v==null?'':esc(eur(num(v)));
+  switch(f[2]){case'date':return esc(fdate(v));case'project':return esc(pname(v));case'person':case'people':return esc(person(v));case'check':return v?'Yes':'';case'money':return v===''||v==null?'':esc(eur(num(v)));
    case'select':return v?`<span class="tag ${tagc(v)}">${esc(v)}</span>`:'';default:return esc(v)}};
 const tagc=v=>({Revenue:'g',Expense:'b',Paid:'g',Unpaid:'r','Part paid':'a',Issue:'r','Health & safety':'r',High:'r',Open:'a','In progress':'b',Requested:'a',Booked:'b',Confirmed:'g','To do':'',Waiting:'a',Done:'g',Resolved:'g',Active:'g',Complete:'g',Quoting:'b','On hold':'a',Snagging:'a',Needed:'r',Quoted:'a',Ordered:'b',Delivered:'g','On site':'g',Inactive:'',Instruction:'b'}[v]||'');
 
@@ -72,8 +73,8 @@ const S={
   cols:['project','category','desc',{k:'amount',l:'Budget €',n:1,v:r=>num(r.amount),fmt:eur}],
   def:()=>({category:'Materials'})},
  bookings:{t:'Subcontractors & suppliers',one:'booking',c:'var(--green)',sub:'Book subcontractors and suppliers on a project, and track them from request to done.',
-  f:[['project','Project','project',1],['kind','Type','select',1,['Subcontractor','Supplier delivery','Plant hire','Service']],['supplier','Company','supplierlist',1],['work','Work / scope','text',1],['start','Start / delivery date','date'],['end','Finish date','date'],['status','Status','select',1,['Requested','Quoted','Booked','Confirmed','On site','Done','Cancelled']],['cost','Agreed price €','money'],['notes','Notes','textarea']],
-  cols:['start','project','kind','supplier','work','end','status',{k:'ph',l:'Phone',v:r=>supPhone(r.supplier)},{k:'cost',l:'Price €',n:1,v:r=>num(r.cost),fmt:eur}],
+  f:[['project','Project','project',1],['kind','Type','select',1,['Subcontractor','Supplier delivery','Plant hire','Service']],['supplier','Company','supplierlist',1],['work','Work / scope','text',1],['start','Start / delivery date','date'],['end','Finish date','date'],['status','Status','select',1,['Requested','Quoted','Booked','Confirmed','On site','Done','Cancelled']],['permit','Local permit needed','check'],['permitDone','Permit obtained','check'],['cost','Agreed price €','money'],['notes','Notes','textarea']],
+  cols:['start','project','kind','supplier','work','end','status',{k:'pm',l:'Permit',html:1,v:r=>permitTag(r)},{k:'ph',l:'Phone',v:r=>supPhone(r.supplier)},{k:'cost',l:'Price €',n:1,v:r=>num(r.cost),fmt:eur}],
   def:()=>({kind:'Subcontractor',status:'Requested'})},
  suppliers:{t:'Suppliers',one:'supplier',c:'var(--green)',sub:'Supplier and subcontractor contacts and information.',
   f:[['name','Company','text',1],['type','Type','select',0,['Supplier','Subcontractor','Both']],['trade','Supplies / trade','text'],['contact','Contact person','text'],['phone','Phone','text'],['email','Email','text'],['website','Website','text'],['vatno','VAT no.','text'],['address','Address','text'],['terms','Payment terms','text'],['rating','Rating','select',0,['★★★★★','★★★★','★★★','★★','★']],['notes','Notes','textarea']],
@@ -132,7 +133,7 @@ function table(k){const s=S[k];const hasDate=s.f.some(f=>f[2]==='date');const ha
  list.sort((a,b)=>{const x=val(a),y=val(b);return (typeof x==='number'?x-y:String(x).localeCompare(String(y)))*st.d});
  const sums=cols.map(c=>c.n&&c.fmt?list.reduce((t,r)=>t+c.v(r),0):null);
  const tbl=L=>{const S2=cols.map(c=>c.n&&c.fmt?L.reduce((t,r)=>t+c.v(r),0):null);return `<div class="scroll"><table class="stack"><thead><tr>${cols.map(c=>`<th data-s="${c.k}" class="${c.n?'n':''}">${esc(c.l)}${st.k===c.k?(st.d>0?' ▲':' ▼'):''}</th>`).join('')}</tr></thead>
- <tbody>${L.map(r=>`<tr data-id="${esc(r._id)}" tabindex="0">${cols.map(c=>`<td class="${c.n?'n':''}">${c.v?esc(c.fmt?c.fmt(c.v(r)):c.v(r)):show(k,c.k,r)}</td>`).join('')}</tr>`).join('')}</tbody>
+ <tbody>${L.map(r=>`<tr data-id="${esc(r._id)}" tabindex="0">${cols.map(c=>`<td class="${c.n?'n':''}">${c.html?c.v(r):c.v?esc(c.fmt?c.fmt(c.v(r)):c.v(r)):show(k,c.k,r)}</td>`).join('')}</tr>`).join('')}</tbody>
  ${S2.some(x=>x!=null)?`<tfoot><tr>${cols.map((c,i)=>`<td class="${c.n?'n':''}">${i===0?L.length+(L.length===1?' row':' rows'):S2[i]!=null?esc(c.fmt(S2[i])):''}</td>`).join('')}</tr></tfoot>`:''}</table></div>`};
  const groups=L=>{const m=new Map();L.forEach(r=>{const p=r.project||'';if(!m.has(p))m.set(p,[]);m.get(p).push(r)});return [...m.entries()].sort((a,b)=>(a[0]?pname(a[0]):'~').localeCompare(b[0]?pname(b[0]):'~'))};
  let extra='';
@@ -193,6 +194,7 @@ function input(k,f,v){const [key,l,type,req,opt]=f;const id='f_'+key;const r=req
  let el;
  if(type==='select')el=`<select id="${id}"${r}><option value=""></option>${(typeof opt==='function'?opt():opt).concat(typeof opt==='function'&&v&&!opt().includes(v)?[v]:[]).map(o=>`<option ${o===v?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
  else if(type==='project')el=`<select id="${id}"${r}><option value=""></option>${rows('projects').filter(p=>!isClosed(p.status)||p._id===v).map(p=>`<option value="${esc(p._id)}" ${p._id===v?'selected':''}>${esc(pname(p._id))}</option>`).join('')}</select>`;
+ else if(type==='check')el=`<span class="ckf"><input type="checkbox" id="${id}" ${v===true||v==='true'?'checked':''}> Yes</span>`;
  else if(type==='people'){const sel=ids(v);el=`<div class="plist" id="${id}" role="group" aria-label="${esc(l)}">${rows('people').filter(p=>p.active!=='Inactive'||sel.includes(p._id)).sort((a,b)=>(a.role||'').localeCompare(b.role||'')||String(a.name).localeCompare(b.name)).map(p=>`<label class="ck"><input type="checkbox" value="${esc(p._id)}" ${sel.includes(p._id)?'checked':''}> ${esc(p.name)}<span class="note">${esc(p.trade||p.role||'')}</span></label>`).join('')||'<span class="note">Add people on the People page first.</span>'}</div>`}
  else if(type==='person')el=`<select id="${id}"${r}><option value=""></option>${rows('people').filter(p=>(p.active!=='Inactive'&&(!opt||p.role===opt))||p._id===v).sort((a,b)=>String(a.name).localeCompare(b.name)).map(p=>`<option value="${esc(p._id)}" ${p._id===v?'selected':''}>${esc(p.name)}</option>`).join('')}</select>`;
  else if(type==='textarea')el=`<textarea id="${id}"${r}>${esc(v)}</textarea>`;
@@ -207,7 +209,7 @@ function openForm(k,id,draft){const s=S[k];const r=draft||(id?D[k].get(id):{...s
  <div class="calc" id="calc"></div>
  <div class="acts"><button class="btn p" type="submit" ${canWrite?'':'disabled'}>Save</button><button class="btn" type="button" id="cancel">Cancel</button>${id?`<button class="btn sp" type="button" id="del" ${canWrite?'':'disabled'}>Delete</button>`:''}</div></form>`;
  $('dlg').classList.add('open');calc();setTimeout(()=>$('card').querySelector('input,select,textarea')?.focus(),30)}
-function readForm(){const {k}=ui.modal;const o={};for(const f of S[k].f){const e=$('f_'+f[0]);if(!e)continue;if(f[2]==='people'){o[f[0]]=[...e.querySelectorAll('input:checked')].map(x=>x.value);continue}let v=e.value.trim();if((f[2]==='money'||f[2]==='number')&&v!=='')v=num(v);o[f[0]]=v}return o}
+function readForm(){const {k}=ui.modal;const o={};for(const f of S[k].f){const e=$('f_'+f[0]);if(!e)continue;if(f[2]==='people'){o[f[0]]=[...e.querySelectorAll('input:checked')].map(x=>x.value);continue}if(f[2]==='check'){o[f[0]]=e.checked;continue}let v=e.value.trim();if((f[2]==='money'||f[2]==='number')&&v!=='')v=num(v);o[f[0]]=v}return o}
 function calc(){if(!ui.modal||ui.modal.bulk||ui.modal.k==='pw'||ui.modal.k==='st')return;const {k}=ui.modal;const o=readForm();let t='';
  if(k==='field'){const x=fieldHrs(o);t=`${h(x)} hours${FULL()&&o.person&&rate(o.person)?' · '+eur(x*rate(o.person))+' labour cost':''}`}
  if(k==='txns')t=`Total incl. VAT: ${eur(tot(o))}`;
@@ -237,7 +239,7 @@ const optList=f=>{const [,, type,, opt]=f;
  return null};
 function bulkForm(k){const d=S[k].def();bulk={k,rows:Array.from({length:10},()=>({...d,...(ui.pf&&S[k].f.some(f=>f[2]==='project')?{project:ui.pf}:{})}))};
  ui.modal={k,bulk:1};$('card').classList.add('wide');drawBulk();$('dlg').classList.add('open')}
-function cellHtml(f,v,r,c){if(f[2]==='people')v=ids(v)[0]||'';const [key,l,type]=f;const a=`data-r="${r}" data-c="${c}" aria-label="${esc(l)} row ${r+1}"`;const ol=optList(f);
+function cellHtml(f,v,r,c){if(f[2]==='check')return `<input type="checkbox" data-r="${r}" data-c="${c}" aria-label="${esc(f[1])} row ${r+1}" ${v===true||v==='true'?'checked':''}>`;if(f[2]==='people')v=ids(v)[0]||'';const [key,l,type]=f;const a=`data-r="${r}" data-c="${c}" aria-label="${esc(l)} row ${r+1}"`;const ol=optList(f);
  if(ol)return `<select ${a}><option value=""></option>${ol.map(([val,t])=>`<option value="${esc(val)}" ${val===v?'selected':''}>${esc(t)}</option>`).join('')}</select>`;
  const t=type==='money'||type==='number'?'number':type==='date'||type==='time'?type:'text';
  return `<input ${a} type="${t}" ${type==='money'?'step="0.01"':type==='number'?'step="any"':''} ${type==='supplierlist'?'list="sl"':''} value="${esc(v)}">`}
@@ -249,11 +251,11 @@ function drawBulk(){const {k,rows:rs}=bulk;const fs=bulkFields(k);
  <p class="calc" id="bsum"></p><p class="err" id="berr"></p>
  <div class="acts"><button class="btn p" type="button" id="bsave">Save all</button><button class="btn" type="button" id="badd">Add 10 rows</button><button class="btn" type="button" id="cancel">Cancel</button></div>`;
  const c=$('card');
- c.querySelectorAll('[data-r]').forEach(el=>{el.addEventListener(el.tagName==='SELECT'?'change':'input',()=>{bulk.rows[el.dataset.r][fs[el.dataset.c][0]]=el.value;bsum()});el.addEventListener('paste',pasteBulk)});
+ c.querySelectorAll('[data-r]').forEach(el=>{el.addEventListener(el.tagName==='SELECT'||el.type==='checkbox'?'change':'input',()=>{bulk.rows[el.dataset.r][fs[el.dataset.c][0]]=el.type==='checkbox'?el.checked:el.value;bsum()});el.addEventListener('paste',pasteBulk)});
  c.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{bulk.rows.splice(+b.dataset.del,1);if(!bulk.rows.length)bulk.rows.push({...S[k].def()});drawBulk()});
  $('badd').onclick=()=>{const d=S[k].def();for(let i=0;i<10;i++)bulk.rows.push({...d});drawBulk()};
  $('bsave').onclick=saveBulk;bsum()}
-const filled=(k,row)=>bulkFields(k).some(f=>{const v=row[f[0]];const d=S[k].def()[f[0]];return v!==''&&v!=null&&String(v)!==String(d??'')&&f[2]!=='project'});
+const filled=(k,row)=>bulkFields(k).some(f=>{const v=row[f[0]];const d=S[k].def()[f[0]];return v!==''&&v!=null&&v!==false&&String(v)!==String(d??'')&&f[2]!=='project'});
 function bsum(){const {k,rows:rs}=bulk;const used=rs.filter(r=>filled(k,r));let t=`${used.length} row${used.length===1?'':'s'} to save`;
  if(k==='txns'&&FULL()){let e=0,rv=0;used.forEach(r=>r.kind==='Revenue'?rv+=num(r.net):e+=num(r.net));t+=` · expenses ${eur(e)} · revenue ${eur(rv)} (net)`}
  if(k==='field'){t+=` · ${h(used.reduce((a,r)=>a+fieldHrs(r),0))} hours`}
@@ -263,6 +265,7 @@ function toVal(f,raw){const [,, type]=f;raw=String(raw??'').trim();const ol=optL
  if(ol){const lc=raw.toLowerCase();const hit=ol.find(([v,t])=>v.toLowerCase()===lc||t.toLowerCase()===lc)||(type==='project'?ol.find(([v,t])=>{const p=D.projects.get(v);return p&&((p.code||'').toLowerCase()===lc||(p.name||'').toLowerCase()===lc)}):null)||(lc?ol.find(([v,t])=>t.toLowerCase().startsWith(lc)):null);return hit?hit[0]:''}
  if(type==='money'||type==='number'){const n=parseFloat(raw.replace(/[€\s,]/g,''));return isFinite(n)?String(n):''}
  if(type==='date')return toDate(raw);
+ if(type==='check')return /^(y|yes|true|1|x|✓|✔|done|needed)$/i.test(raw);
  if(type==='time'){const m=raw.match(/^(\d{1,2})[:.](\d{2})/);return m?`${pad(+m[1])}:${m[2]}`:''}
  return raw}
 function pasteBulk(e){const text=(e.clipboardData||window.clipboardData)?.getData('text')||'';if(!/[\t\n]/.test(text.trim()))return;
@@ -407,7 +410,7 @@ function buildReport(){const J=window.jspdf?.jsPDF;if(!J)throw new Error('pdf');
  y=tk.length?pdfTable(doc,y,['Due','Project','Task','Assigned to','Status','Priority'],tk.map(x=>[x.due?fdate(x.due)+(x.due<today()?' (late)':''):'',pname(x.project),x.title,person(x.owner),x.status,x.priority]),[1,1.4,2.2,1.1,0.8,0.7]):pdfNone(doc,y,'No open tasks.');
  const bks=rows('bookings').filter(x=>inP(x)&&x.start&&x.start<=addDays(r.to,14)&&(x.end||x.start)>=r.from&&x.status!=='Cancelled').sort((a,b)=>a.start.localeCompare(b.start));
  y=pdfHeading(doc,y,'Subcontractors and suppliers booked');
- y=bks.length?pdfTable(doc,y,FULL()?['Dates','Project','Type','Company','Work','Status','Price']:['Dates','Project','Type','Company','Work','Status'],bks.map(x=>{const a=[fdate(x.start)+(x.end&&x.end!==x.start?' to '+fdate(x.end):''),pname(x.project),x.kind,x.supplier,x.work,x.status];if(FULL())a.push(x.cost?E(num(x.cost)):'');return a}),FULL()?[1.3,1.3,0.9,1.2,1.6,0.8,0.8]:[1.3,1.4,1,1.3,1.8,0.8],{right:FULL()?[6]:[],size:8}):pdfNone(doc,y,'No bookings in this period.');
+ y=bks.length?pdfTable(doc,y,FULL()?['Dates','Project','Type','Company','Work','Status','Price']:['Dates','Project','Type','Company','Work','Status'],bks.map(x=>{const a=[fdate(x.start)+(x.end&&x.end!==x.start?' to '+fdate(x.end):''),pname(x.project),x.kind,x.supplier,x.work,x.status+(x.permit?(x.permitDone?'\nPermit done':'\nPERMIT NEEDED'):'')];if(FULL())a.push(x.cost?E(num(x.cost)):'');return a}),FULL()?[1.3,1.3,0.9,1.2,1.6,0.8,0.8]:[1.3,1.4,1,1.3,1.8,0.8],{right:FULL()?[6]:[],size:8}):pdfNone(doc,y,'No bookings in this period.');
  const until=addDays(r.to,14);const mats=rows('materials').filter(x=>inP(x)&&x.needed&&x.needed<=until&&!['Delivered','On site','Returned','Cancelled'].includes(x.status)).sort((a,b)=>a.needed.localeCompare(b.needed));
  y=pdfHeading(doc,y,'Materials and tools outstanding (needed by '+fdate(until)+')');
  y=mats.length?pdfTable(doc,y,FULL()?['Needed','Project','Item','Qty','Supplier','Status','Est. cost']:['Needed','Project','Item','Qty','Supplier','Status'],mats.map(x=>{const a=[fdate(x.needed)+(x.needed<today()?' (late)':''),pname(x.project),x.item,(x.qty??'')+' '+(x.unit||''),x.supplier,x.status];if(FULL())a.push(E(num(x.cost)));return a}),FULL()?[1,1.3,1.6,0.7,1.1,0.8,0.9]:[1,1.3,1.8,0.7,1.2,0.8],{right:FULL()?[6]:[]}):pdfNone(doc,y,'Nothing outstanding.');
@@ -422,7 +425,7 @@ function csv(k){const s=S[k];const list=rows(k).filter(r=>!s.f.some(f=>f[2]==='p
  const cell=v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
  const fs=s.f.filter(f=>FULL()||f[2]!=='money');const head=fs.map(f=>f[1]);const extra=k==='field'?(FULL()?['Hours','Cost €']:['Hours']):k==='txns'?['Total €']:[];
  const lines=[[...head,...extra].map(cell).join(',')];
- for(const r of list){const vals=fs.map(f=>f[2]==='project'?pname(r[f[0]]):isPer(f[2])?person(r[f[0]]):r[f[0]]);if(k==='field'){vals.push(h(fieldHrs(r)));if(FULL())vals.push((fieldHrs(r)*rate(r.person)).toFixed(2))}if(k==='txns')vals.push(tot(r).toFixed(2));lines.push(vals.map(cell).join(','))}
+ for(const r of list){const vals=fs.map(f=>f[2]==='check'?(r[f[0]]?'Yes':''):f[2]==='project'?pname(r[f[0]]):isPer(f[2])?person(r[f[0]]):r[f[0]]);if(k==='field'){vals.push(h(fieldHrs(r)));if(FULL())vals.push((fieldHrs(r)*rate(r.person)).toFixed(2))}if(k==='txns')vals.push(tot(r).toFixed(2));lines.push(vals.map(cell).join(','))}
  const text=lines.join('\n');const name=`${s.t.replace(/\W+/g,'-').toLowerCase()}-${today()}.csv`;
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+text],{type:'text/csv'}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
 

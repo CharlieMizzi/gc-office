@@ -113,3 +113,6 @@ h2.grp{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:18px;mar
 .plist .ck .note{margin-left:4px}
 .grid .plist label.ck{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:400;color:var(--ink)}
 .grid .plist input[type=checkbox]{width:20px;height:20px;min-height:0;flex:none;padding:0}
+.ckf{display:flex;align-items:center;gap:8px;min-height:44px;font-weight:400;color:var(--ink)}
+.grid .ckf input[type=checkbox]{width:22px;height:22px;min-height:0;flex:none}
+table.bulk input[type=checkbox]{min-width:0;width:22px;height:22px;min-height:0;display:block;margin:auto}
