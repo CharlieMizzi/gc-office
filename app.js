@@ -527,10 +527,19 @@ async function api(body){const r=await fetch(API,{method:'POST',headers:{'Conten
 function cache(){try{const o={};for(const k of ALL())o[k]=[...D[k].entries()];localStorage.setItem(CACHE_KEY,JSON.stringify({role:acct.role,o}))}catch(e){}}
 function fromCache(){try{const c=JSON.parse(localStorage.getItem(CACHE_KEY));if(c?.role!==acct.role)return;for(const k of ALL()){D[k]=new Map(c.o[k]||[]);loaded[k]=true}}catch(e){}}
 let pulling=false;
-async function pull(){if(!acct||pulling)return;pulling=true;setSync('busy','Syncing…');
- try{const r=await fetch(API,{headers:{'X-Office-Key':acct.key}});if(!r.ok)throw Object.assign(new Error(),{status:r.status});const j=await r.json();
-  if(j.role!==acct.role){acct.role=j.role;try{localStorage.setItem(ACCT_KEY,JSON.stringify(acct))}catch(x){}for(const k of ALL())D[k]=new Map()}
-  for(const k of ALL()){const m=new Map();for(const rec of j.data?.[k]||[]){const {id,...rest}=rec;m.set(id,rest)}D[k]=m;loaded[k]=true}
+// Sync: a full download on start (and every 30 minutes), otherwise a cheap
+// check of the server's change stamps, then only the lists that changed.
+let ver=null,fullAt=0;
+async function getJ(u){const r=await fetch(u,{headers:{'X-Office-Key':acct.key}});if(!r.ok)throw Object.assign(new Error(),{status:r.status});return r.json()}
+async function pull(force){if(!acct||pulling)return;pulling=true;setSync('busy','Syncing…');
+ try{let want=null;
+  if(!force&&ver&&Date.now()-fullAt<18e5){const v=await getJ(API+'?ver=1');
+   if(v.role===acct.role){const k=new Set([...Object.keys(v.ver||{}),...Object.keys(ver)]);want=[...k].filter(c=>(v.ver||{})[c]!==ver[c]&&ALL().includes(c));
+    if(!want.length){setSync('','Synced '+new Date().toLocaleTimeString('en-MT',{hour:'2-digit',minute:'2-digit'}));return}}}
+  let j=await getJ(want?API+'?cols='+want.join(','):API);
+  if(j.role!==acct.role){acct.role=j.role;try{localStorage.setItem(ACCT_KEY,JSON.stringify(acct))}catch(x){}for(const k of ALL())D[k]=new Map();if(want){want=null;j=await getJ(API)}}
+  for(const k of want||ALL()){const m=new Map();for(const rec of j.data?.[k]||[]){const {id,...rest}=rec;m.set(id,rest)}D[k]=m;loaded[k]=true}
+  ver=j.ver||{};if(!want)fullAt=Date.now();
   cache();setSync('','Synced '+new Date().toLocaleTimeString('en-MT',{hour:'2-digit',minute:'2-digit'}));if(!ui.modal)render()}
  catch(e){if(e.status===401){try{localStorage.removeItem(ACCT_KEY);localStorage.removeItem(CACHE_KEY)}catch(x){}location.reload();return}setSync('err','Offline: showing saved copy')}
  finally{pulling=false}}
