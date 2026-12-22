@@ -17,14 +17,16 @@ const mins=t=>{if(!t)return null;const [a,b]=t.split(':').map(Number);return a*6
 const fieldHrs=r=>{const a=mins(r.tin),b=mins(r.tout);if(a==null||b==null)return 0;let m=b-a;if(m<0)m+=1440;return Math.max(0,m-num(r.brk))/60};
 const rate=id=>num(D.people.get(id)?.rate);
 const pname=id=>{const p=D.projects.get(id);return p?((p.code?p.code+' · ':'')+p.name):''};
-const person=id=>D.people.get(id)?.name||'';
+const person=id=>Array.isArray(id)?id.map(x=>D.people.get(x)?.name||'').filter(Boolean).join(', '):(D.people.get(id)?.name||'');
+const isPer=t=>t==='person'||t==='people';
+const ids=v=>Array.isArray(v)?v:(v?[v]:[]);
 const rows=k=>[...D[k].entries()].map(([id,r])=>({...r,_id:id}));
 const inPf=r=>!ui.pf||r.project===ui.pf;
 const toast=m=>{const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.display='none',3200)};
 const field=(k,key)=>S[k].f.find(f=>f[0]===key);
 const show=(k,key,r)=>{const f=field(k,key);const v=r[key];if(!f)return esc(v);
   if(k==='projects'&&key==='status'&&v)return `<span class="tag ${stat(v)?.color??''}">${esc(v)}</span>`;
-  switch(f[2]){case'date':return esc(fdate(v));case'project':return esc(pname(v));case'person':return esc(person(v));case'money':return v===''||v==null?'':esc(eur(num(v)));
+  switch(f[2]){case'date':return esc(fdate(v));case'project':return esc(pname(v));case'person':case'people':return esc(person(v));case'money':return v===''||v==null?'':esc(eur(num(v)));
    case'select':return v?`<span class="tag ${tagc(v)}">${esc(v)}</span>`:'';default:return esc(v)}};
 const tagc=v=>({Revenue:'g',Expense:'b',Paid:'g',Unpaid:'r','Part paid':'a',Issue:'r','Health & safety':'r',High:'r',Open:'a','In progress':'b','To do':'',Waiting:'a',Done:'g',Resolved:'g',Active:'g',Complete:'g',Quoting:'b','On hold':'a',Snagging:'a',Needed:'r',Quoted:'a',Ordered:'b',Delivered:'g','On site':'g',Inactive:'',Instruction:'b'}[v]||'');
 
@@ -53,7 +55,7 @@ const S={
   cols:['date','person','project','activity',{k:'hours',l:'Hours',n:1,v:r=>num(r.hours),fmt:h},{k:'cost',l:'Cost €',n:1,v:r=>num(r.hours)*rate(r.person),fmt:eur},'notes'],
   def:()=>({date:today(),activity:'Site visit'})},
  tasks:{t:'Tasks',one:'task',c:'var(--blue)',sub:'Book tasks for each project: who does what, and by when.',
-  f:[['project','Project','project',1],['title','Task','text',1],['owner','Assigned to','person'],['start','Start','date'],['due','Due','date'],['status','Status','select',1,['To do','In progress','Waiting','Done']],['priority','Priority','select',0,['Low','Normal','High']],['notes','Notes','textarea']],
+  f:[['project','Project','project',1],['title','Task','text',1],['owner','Assigned to','people'],['start','Start','date'],['due','Due','date'],['status','Status','select',1,['To do','In progress','Waiting','Done']],['priority','Priority','select',0,['Low','Normal','High']],['notes','Notes','textarea']],
   cols:['due','project','title','owner','status','priority','start'],
   def:()=>({status:'To do',priority:'Normal',start:today()})},
  logs:{t:'Site log',one:'log entry',c:'var(--green)',sub:'Daily information, instructions and issues for each project.',
@@ -118,10 +120,10 @@ function table(k){const s=S[k];const hasDate=s.f.some(f=>f[2]==='date');const ha
  let list=rows(k).filter(r=>!hasProj||inPf(r));
  const dk=s.f.find(f=>f[2]==='date')?.[0];
  if(dk&&ui.from)list=list.filter(r=>(r[dk]||'')>=ui.from);if(dk&&ui.to)list=list.filter(r=>(r[dk]||'')<=ui.to);
- if(ui.q){const q=ui.q.toLowerCase();list=list.filter(r=>s.f.some(f=>{const v=f[2]==='project'?pname(r[f[0]]):f[2]==='person'?person(r[f[0]]):r[f[0]];return String(v??'').toLowerCase().includes(q)}))}
+ if(ui.q){const q=ui.q.toLowerCase();list=list.filter(r=>s.f.some(f=>{const v=f[2]==='project'?pname(r[f[0]]):isPer(f[2])?person(r[f[0]]):r[f[0]];return String(v??'').toLowerCase().includes(q)}))}
  const cols=s.cols.map(c=>typeof c==='string'?{k:c,l:field(k,c)[1].replace(' €',''),f:1}:c).filter(c=>FULL()||!(c.fmt===eur||field(k,c.k)?.[2]==='money'));
  const st=ui.sort[k]||{k:cols[0].k,d:dk===cols[0].k||cols[0].k==='needed'?-1:1};
- const sc=cols.find(c=>c.k===st.k)||cols[0];const val=r=>sc.v?sc.v(r):(field(k,sc.k)?.[2]==='project'?pname(r[sc.k]):field(k,sc.k)?.[2]==='person'?person(r[sc.k]):r[sc.k]??'');
+ const sc=cols.find(c=>c.k===st.k)||cols[0];const val=r=>sc.v?sc.v(r):(field(k,sc.k)?.[2]==='project'?pname(r[sc.k]):isPer(field(k,sc.k)?.[2])?person(r[sc.k]):r[sc.k]??'');
  list.sort((a,b)=>{const x=val(a),y=val(b);return (typeof x==='number'?x-y:String(x).localeCompare(String(y)))*st.d});
  const sums=cols.map(c=>c.n&&c.fmt?list.reduce((t,r)=>t+c.v(r),0):null);
  const tbl=L=>{const S2=cols.map(c=>c.n&&c.fmt?L.reduce((t,r)=>t+c.v(r),0):null);return `<div class="scroll"><table class="stack"><thead><tr>${cols.map(c=>`<th data-s="${c.k}" class="${c.n?'n':''}">${esc(c.l)}${st.k===c.k?(st.d>0?' ▲':' ▼'):''}</th>`).join('')}</tr></thead>
@@ -184,11 +186,12 @@ function input(k,f,v){const [key,l,type,req,opt]=f;const id='f_'+key;const r=req
  let el;
  if(type==='select')el=`<select id="${id}"${r}><option value=""></option>${(typeof opt==='function'?opt():opt).concat(typeof opt==='function'&&v&&!opt().includes(v)?[v]:[]).map(o=>`<option ${o===v?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
  else if(type==='project')el=`<select id="${id}"${r}><option value=""></option>${rows('projects').filter(p=>!isClosed(p.status)||p._id===v).map(p=>`<option value="${esc(p._id)}" ${p._id===v?'selected':''}>${esc(pname(p._id))}</option>`).join('')}</select>`;
+ else if(type==='people'){const sel=ids(v);el=`<div class="plist" id="${id}" role="group" aria-label="${esc(l)}">${rows('people').filter(p=>p.active!=='Inactive'||sel.includes(p._id)).sort((a,b)=>(a.role||'').localeCompare(b.role||'')||String(a.name).localeCompare(b.name)).map(p=>`<label class="ck"><input type="checkbox" value="${esc(p._id)}" ${sel.includes(p._id)?'checked':''}> ${esc(p.name)}<span class="note">${esc(p.trade||p.role||'')}</span></label>`).join('')||'<span class="note">Add people on the People page first.</span>'}</div>`}
  else if(type==='person')el=`<select id="${id}"${r}><option value=""></option>${rows('people').filter(p=>(p.active!=='Inactive'&&(!opt||p.role===opt))||p._id===v).sort((a,b)=>String(a.name).localeCompare(b.name)).map(p=>`<option value="${esc(p._id)}" ${p._id===v?'selected':''}>${esc(p.name)}</option>`).join('')}</select>`;
  else if(type==='textarea')el=`<textarea id="${id}"${r}>${esc(v)}</textarea>`;
  else if(type==='supplierlist')el=`<input id="${id}" list="sl" value="${esc(v)}"${r}>`;
  else el=`<input id="${id}" type="${type==='money'||type==='number'?'number':type}" ${type==='money'?'step="0.01"':type==='number'?'step="any"':''} value="${esc(v)}"${r}>`;
- return `<label class="${type==='textarea'?'w':''}">${lab}${el}${k==='projects'&&key==='status'&&FULL()?'<button type="button" class="lnk" id="mst2">Add or edit statuses…</button>':''}</label>`}
+ return type==='people'?`<div class="w plw"><span class="pll">${lab}</span>${el}</div>`:`<label class="${type==='textarea'?'w':''}">${lab}${el}${k==='projects'&&key==='status'&&FULL()?'<button type="button" class="lnk" id="mst2">Add or edit statuses…</button>':''}</label>`}
 function openForm(k,id,draft){const s=S[k];const r=draft||(id?D[k].get(id):{...s.def(),...(s.f.some(f=>f[2]==='project')&&ui.pf?{project:ui.pf}:{})})||{};
  ui.modal={k,id};document.body.classList.toggle('amber',s.c==='var(--amber)');document.documentElement.style.setProperty('--c',s.c);
  const empty=(t,l)=>!rows(t).length?`<p class="note">No ${l} yet: add them on the ${S[t].t} page first.</p>`:'';
@@ -197,7 +200,7 @@ function openForm(k,id,draft){const s=S[k];const r=draft||(id?D[k].get(id):{...s
  <div class="calc" id="calc"></div>
  <div class="acts"><button class="btn p" type="submit" ${canWrite?'':'disabled'}>Save</button><button class="btn" type="button" id="cancel">Cancel</button>${id?`<button class="btn sp" type="button" id="del" ${canWrite?'':'disabled'}>Delete</button>`:''}</div></form>`;
  $('dlg').classList.add('open');calc();setTimeout(()=>$('card').querySelector('input,select,textarea')?.focus(),30)}
-function readForm(){const {k}=ui.modal;const o={};for(const f of S[k].f){const e=$('f_'+f[0]);if(!e)continue;let v=e.value.trim();if((f[2]==='money'||f[2]==='number')&&v!=='')v=num(v);o[f[0]]=v}return o}
+function readForm(){const {k}=ui.modal;const o={};for(const f of S[k].f){const e=$('f_'+f[0]);if(!e)continue;if(f[2]==='people'){o[f[0]]=[...e.querySelectorAll('input:checked')].map(x=>x.value);continue}let v=e.value.trim();if((f[2]==='money'||f[2]==='number')&&v!=='')v=num(v);o[f[0]]=v}return o}
 function calc(){if(!ui.modal||ui.modal.bulk||ui.modal.k==='pw'||ui.modal.k==='st')return;const {k}=ui.modal;const o=readForm();let t='';
  if(k==='field'){const x=fieldHrs(o);t=`${h(x)} hours${FULL()&&o.person&&rate(o.person)?' · '+eur(x*rate(o.person))+' labour cost':''}`}
  if(k==='txns')t=`Total incl. VAT: ${eur(tot(o))}`;
@@ -223,11 +226,11 @@ const bulkFields=k=>S[k].f.filter(f=>f[2]!=='textarea'&&(FULL()||f[2]!=='money')
 const optList=f=>{const [,, type,, opt]=f;
  if(type==='select')return (typeof opt==='function'?opt():opt).map(o=>[o,o]);
  if(type==='project')return rows('projects').filter(p=>!isClosed(p.status)).map(p=>[p._id,pname(p._id)]);
- if(type==='person')return rows('people').filter(p=>p.active!=='Inactive'&&(!opt||p.role===opt)).map(p=>[p._id,p.name]);
+ if(isPer(type))return rows('people').filter(p=>p.active!=='Inactive'&&(!opt||p.role===opt)).map(p=>[p._id,p.name]);
  return null};
 function bulkForm(k){const d=S[k].def();bulk={k,rows:Array.from({length:10},()=>({...d,...(ui.pf&&S[k].f.some(f=>f[2]==='project')?{project:ui.pf}:{})}))};
  ui.modal={k,bulk:1};$('card').classList.add('wide');drawBulk();$('dlg').classList.add('open')}
-function cellHtml(f,v,r,c){const [key,l,type]=f;const a=`data-r="${r}" data-c="${c}" aria-label="${esc(l)} row ${r+1}"`;const ol=optList(f);
+function cellHtml(f,v,r,c){if(f[2]==='people')v=ids(v)[0]||'';const [key,l,type]=f;const a=`data-r="${r}" data-c="${c}" aria-label="${esc(l)} row ${r+1}"`;const ol=optList(f);
  if(ol)return `<select ${a}><option value=""></option>${ol.map(([val,t])=>`<option value="${esc(val)}" ${val===v?'selected':''}>${esc(t)}</option>`).join('')}</select>`;
  const t=type==='money'||type==='number'?'number':type==='date'||type==='time'?type:'text';
  return `<input ${a} type="${t}" ${type==='money'?'step="0.01"':type==='number'?'step="any"':''} ${type==='supplierlist'?'list="sl"':''} value="${esc(v)}">`}
@@ -269,7 +272,7 @@ async function saveBulk(){const {k}=bulk;const fs=bulkFields(k);const todo=bulk.
  const badSet=new Set(bad.map(([i])=>i));const good=todo.filter(([i])=>!badSet.has(i));
  const btn=$('bsave');btn.disabled=true;$('berr').textContent='';const done=new Set();let n=0;
  for(const [i,r] of good){btn.textContent=`Saving ${++n} of ${good.length}…`;const now=new Date().toISOString();const doc={};
-  for(const f of fs){let v=r[f[0]];if((f[2]==='money'||f[2]==='number')&&v!==''&&v!=null)v=num(v);doc[f[0]]=v??''}
+  for(const f of fs){let v=r[f[0]];if(f[2]==='people')v=ids(v);if((f[2]==='money'||f[2]==='number')&&v!==''&&v!=null)v=num(v);doc[f[0]]=v??''}
   Object.assign(doc,{created:now,createdBy:acct.name,updated:now,updatedBy:acct.name});const id=newId();
   try{await api({col:k,id,data:doc});D[k].set(id,doc);done.add(i)}catch(e){}}
  cache();const failed=good.length-done.size;
@@ -409,7 +412,7 @@ function csv(k){const s=S[k];const list=rows(k).filter(r=>!s.f.some(f=>f[2]==='p
  const cell=v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
  const fs=s.f.filter(f=>FULL()||f[2]!=='money');const head=fs.map(f=>f[1]);const extra=k==='field'?(FULL()?['Hours','Cost €']:['Hours']):k==='txns'?['Total €']:[];
  const lines=[[...head,...extra].map(cell).join(',')];
- for(const r of list){const vals=fs.map(f=>f[2]==='project'?pname(r[f[0]]):f[2]==='person'?person(r[f[0]]):r[f[0]]);if(k==='field'){vals.push(h(fieldHrs(r)));if(FULL())vals.push((fieldHrs(r)*rate(r.person)).toFixed(2))}if(k==='txns')vals.push(tot(r).toFixed(2));lines.push(vals.map(cell).join(','))}
+ for(const r of list){const vals=fs.map(f=>f[2]==='project'?pname(r[f[0]]):isPer(f[2])?person(r[f[0]]):r[f[0]]);if(k==='field'){vals.push(h(fieldHrs(r)));if(FULL())vals.push((fieldHrs(r)*rate(r.person)).toFixed(2))}if(k==='txns')vals.push(tot(r).toFixed(2));lines.push(vals.map(cell).join(','))}
  const text=lines.join('\n');const name=`${s.t.replace(/\W+/g,'-').toLowerCase()}-${today()}.csv`;
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+text],{type:'text/csv'}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
 

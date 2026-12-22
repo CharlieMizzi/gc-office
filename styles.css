@@ -106,3 +106,10 @@ table.sched tfoot td.n{text-align:center}
 .filebtn{display:inline-flex;align-items:center;cursor:pointer}.filebtn:focus-within{outline:3px solid var(--amber);outline-offset:2px}
 .sr{position:absolute;opacity:0;width:1px;height:1px;overflow:hidden}
 h2.grp{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:18px;margin:22px 0 6px}h2.grp .note{font-weight:400;margin-left:8px}
+.plw{grid-column:1/-1;display:grid;gap:6px}
+.pll{font-size:14px;font-weight:600;color:var(--mute)}
+.plist{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr));gap:4px 12px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;max-height:220px;overflow:auto}
+.plist .ck{font-weight:400;color:var(--ink);min-height:36px}
+.plist .ck .note{margin-left:4px}
+.grid .plist label.ck{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:400;color:var(--ink)}
+.grid .plist input[type=checkbox]{width:20px;height:20px;min-height:0;flex:none;padding:0}
