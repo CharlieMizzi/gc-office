@@ -18,6 +18,7 @@ const fieldHrs=r=>{const a=mins(r.tin),b=mins(r.tout);if(a==null||b==null)return
 const rate=id=>num(D.people.get(id)?.rate);
 const pname=id=>{const p=D.projects.get(id);return p?((p.code?p.code+' · ':'')+p.name):''};
 const person=id=>Array.isArray(id)?id.map(x=>D.people.get(x)?.name||'').filter(Boolean).join(', '):(D.people.get(id)?.name||'');
+const supPhone=n=>{const x=rows('suppliers').find(s=>String(s.name).toLowerCase()===String(n||'').toLowerCase());return x?.phone||''};
 const isPer=t=>t==='person'||t==='people';
 const ids=v=>Array.isArray(v)?v:(v?[v]:[]);
 const rows=k=>[...D[k].entries()].map(([id,r])=>({...r,_id:id}));
@@ -28,7 +29,7 @@ const show=(k,key,r)=>{const f=field(k,key);const v=r[key];if(!f)return esc(v);
   if(k==='projects'&&key==='status'&&v)return `<span class="tag ${stat(v)?.color??''}">${esc(v)}</span>`;
   switch(f[2]){case'date':return esc(fdate(v));case'project':return esc(pname(v));case'person':case'people':return esc(person(v));case'money':return v===''||v==null?'':esc(eur(num(v)));
    case'select':return v?`<span class="tag ${tagc(v)}">${esc(v)}</span>`:'';default:return esc(v)}};
-const tagc=v=>({Revenue:'g',Expense:'b',Paid:'g',Unpaid:'r','Part paid':'a',Issue:'r','Health & safety':'r',High:'r',Open:'a','In progress':'b','To do':'',Waiting:'a',Done:'g',Resolved:'g',Active:'g',Complete:'g',Quoting:'b','On hold':'a',Snagging:'a',Needed:'r',Quoted:'a',Ordered:'b',Delivered:'g','On site':'g',Inactive:'',Instruction:'b'}[v]||'');
+const tagc=v=>({Revenue:'g',Expense:'b',Paid:'g',Unpaid:'r','Part paid':'a',Issue:'r','Health & safety':'r',High:'r',Open:'a','In progress':'b',Requested:'a',Booked:'b',Confirmed:'g','To do':'',Waiting:'a',Done:'g',Resolved:'g',Active:'g',Complete:'g',Quoting:'b','On hold':'a',Snagging:'a',Needed:'r',Quoted:'a',Ordered:'b',Delivered:'g','On site':'g',Inactive:'',Instruction:'b'}[v]||'');
 
 /* ---------- config ---------- */
 const DEF_STATUS=[{name:'Quoting',color:'b'},{name:'Active',color:'g'},{name:'On hold',color:'a'},{name:'Snagging',color:'a'},{name:'Complete',color:'',closed:1}];
@@ -70,9 +71,13 @@ const S={
   f:[['project','Project','project',1],['category','Category','select',1,BUDGET_CATS],['desc','Description','text'],['amount','Budget €','money',1]],
   cols:['project','category','desc',{k:'amount',l:'Budget €',n:1,v:r=>num(r.amount),fmt:eur}],
   def:()=>({category:'Materials'})},
- suppliers:{t:'Suppliers',one:'supplier',c:'var(--green)',sub:'Supplier contacts and information.',
-  f:[['name','Company','text',1],['trade','Supplies','text'],['contact','Contact person','text'],['phone','Phone','text'],['email','Email','text'],['website','Website','text'],['vatno','VAT no.','text'],['address','Address','text'],['terms','Payment terms','text'],['rating','Rating','select',0,['★★★★★','★★★★','★★★','★★','★']],['notes','Notes','textarea']],
-  cols:['name','trade','contact','phone','email','terms','rating'],
+ bookings:{t:'Subcontractors & suppliers',one:'booking',c:'var(--green)',sub:'Book subcontractors and suppliers on a project, and track them from request to done.',
+  f:[['project','Project','project',1],['kind','Type','select',1,['Subcontractor','Supplier delivery','Plant hire','Service']],['supplier','Company','supplierlist',1],['work','Work / scope','text',1],['start','Start / delivery date','date'],['end','Finish date','date'],['status','Status','select',1,['Requested','Quoted','Booked','Confirmed','On site','Done','Cancelled']],['cost','Agreed price €','money'],['notes','Notes','textarea']],
+  cols:['start','project','kind','supplier','work','end','status',{k:'ph',l:'Phone',v:r=>supPhone(r.supplier)},{k:'cost',l:'Price €',n:1,v:r=>num(r.cost),fmt:eur}],
+  def:()=>({kind:'Subcontractor',status:'Requested'})},
+ suppliers:{t:'Suppliers',one:'supplier',c:'var(--green)',sub:'Supplier and subcontractor contacts and information.',
+  f:[['name','Company','text',1],['type','Type','select',0,['Supplier','Subcontractor','Both']],['trade','Supplies / trade','text'],['contact','Contact person','text'],['phone','Phone','text'],['email','Email','text'],['website','Website','text'],['vatno','VAT no.','text'],['address','Address','text'],['terms','Payment terms','text'],['rating','Rating','select',0,['★★★★★','★★★★','★★★','★★','★']],['notes','Notes','textarea']],
+  cols:['name','type','trade','contact','phone','email','terms','rating'],
   def:()=>({})},
  projects:{t:'Projects',one:'project',c:'var(--red)',sub:'Your jobs. Every other page links back to these.',
   f:[['code','Code','text'],['name','Project name','text',1],['client','Client','text'],['site','Site address','text'],['status','Status','select',0,()=>statuses().map(x=>x.name)],['start','Start','date'],['end','Target finish','date'],['value','Contract value €','money'],['notes','Scope and notes','textarea']],
@@ -85,7 +90,7 @@ const S={
 };
 const FULL=()=>acct?.role==='full';
 const tabs=()=>TABS.filter(t=>FULL()||!['txns','budget'].includes(t[0]));
-const TABS=[['overview','Overview','var(--blue)'],['reports','Reports'],['projects','Projects'],['schedule','Schedule'],['tasks','Tasks'],['txns','Bookkeeping'],['field','Field time'],['mgmt','Management time'],['logs','Site log'],['materials','Materials & tools'],['budget','Budgets'],['suppliers','Suppliers'],['people','People']];
+const TABS=[['overview','Overview','var(--blue)'],['reports','Reports'],['projects','Projects'],['schedule','Schedule'],['tasks','Tasks'],['txns','Bookkeeping'],['field','Field time'],['mgmt','Management time'],['logs','Site log'],['materials','Materials & tools'],['bookings','Subcontractors'],['budget','Budgets'],['suppliers','Suppliers'],['people','People']];
 
 /* ---------- state ---------- */
 const D={settings:new Map(),plan:new Map()};for(const k in S)D[k]=new Map();
@@ -159,6 +164,7 @@ function overview(){if(!FULL())return staffOverview();const pid=ui.pf;const C=co
  <div class="cols2"><section><h2>Budget vs actual by project</h2>${projs.length?`<div class="bars">${projs.map(p=>{const c=costs(p._id);const pc=c.bud?c.cost/c.bud*100:0;return `<div class="brow"><a href="#budget" data-pf="${esc(p._id)}" style="color:inherit">${esc(pname(p._id))}</a><div class="track"><div class="fill ${pc>100?'over':pc>85?'warn':''}" style="width:${Math.min(100,pc)}%"></div></div><span class="note">${eur(c.cost)} / ${c.bud?eur(c.bud):'no budget'}</span></div>`}).join('')}</div>`:`<div class="empty">${loaded.projects?'Add a project to see it here.':'Loading…'}</div>`}
  <h2>On site today</h2>${todayLog.length?`<table class="stack"><thead><tr><th>Worker</th><th>Project</th><th>In</th><th>Out</th></tr></thead><tbody>${todayLog.map(r=>`<tr data-k="field" data-id="${esc(r._id)}"><td>${esc(person(r.person))}</td><td>${esc(pname(r.project))}</td><td>${esc(r.tin)}</td><td>${esc(r.tout)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">No field time recorded for today yet.</div>'}</section>
  <section><h2>Open issues</h2>${issues.length?`<table class="stack"><thead><tr><th>Date</th><th>Project</th><th>Issue</th><th>Status</th></tr></thead><tbody>${issues.map(r=>`<tr data-k="logs" data-id="${esc(r._id)}"><td>${esc(fdate(r.date))}</td><td>${esc(pname(r.project))}</td><td>${esc(r.title)}</td><td>${show('logs','status',r)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">No open issues.</div>'}
+ <h2>Subcontractors and suppliers this week</h2>${(()=>{const bk=rows('bookings').filter(r=>inPf(r)&&r.start&&r.start<=w&&(r.end||r.start)>=t&&!['Done','Cancelled'].includes(r.status)).sort((a,b)=>a.start.localeCompare(b.start));return bk.length?`<table class="stack"><thead><tr><th>Date</th><th>Project</th><th>Company</th><th>Work</th><th>Status</th></tr></thead><tbody>${bk.map(r=>`<tr data-k="bookings" data-id="${esc(r._id)}"><td>${esc(fdate(r.start))}${r.end&&r.end!==r.start?' to '+esc(fdate(r.end)):''}</td><td>${esc(pname(r.project))}</td><td>${esc(r.supplier)}</td><td>${esc(r.work)}</td><td>${show('bookings','status',r)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">Nothing booked for the next 7 days.</div>'})()}
  <h2>Materials and tools due this week</h2>${due.length?`<table class="stack"><thead><tr><th>Needed</th><th>Project</th><th>Item</th><th>Status</th></tr></thead><tbody>${due.map(r=>`<tr data-k="materials" data-id="${esc(r._id)}"><td>${esc(fdate(r.needed))}${r.needed<t?' <span class="tag r">late</span>':''}</td><td>${esc(pname(r.project))}</td><td>${esc(r.item)}</td><td>${show('materials','status',r)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">Nothing due in the next 7 days.</div>'}</section></div>`}
 
 function staffOverview(){const pid=ui.pf;const C=costs(pid);const t=today(),w=addDays(t,7);
@@ -174,6 +180,7 @@ function staffOverview(){const pid=ui.pf;const C=costs(pid);const t=today(),w=ad
  <div class="cols2"><section><h2>Live projects</h2>${projs.length?`<table class="stack"><thead><tr><th>Project</th><th>Client</th><th>Status</th><th>Target finish</th></tr></thead><tbody>${projs.map(p=>`<tr data-k="projects" data-id="${esc(p._id)}"><td>${esc(pname(p._id))}</td><td>${esc(p.client)}</td><td>${show('projects','status',p)}</td><td>${esc(fdate(p.end))}</td></tr>`).join('')}</tbody></table>`:`<div class="empty">${loaded.projects?'No live projects.':'Loading…'}</div>`}
  <h2>On site today</h2>${todayLog.length?`<table class="stack"><thead><tr><th>Worker</th><th>Project</th><th>In</th><th>Out</th></tr></thead><tbody>${todayLog.map(r=>`<tr data-k="field" data-id="${esc(r._id)}"><td>${esc(person(r.person))}</td><td>${esc(pname(r.project))}</td><td>${esc(r.tin)}</td><td>${esc(r.tout)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">No field time recorded for today yet.</div>'}</section>
  <section><h2>Open issues</h2>${issues.length?`<table class="stack"><thead><tr><th>Date</th><th>Project</th><th>Issue</th><th>Status</th></tr></thead><tbody>${issues.map(r=>`<tr data-k="logs" data-id="${esc(r._id)}"><td>${esc(fdate(r.date))}</td><td>${esc(pname(r.project))}</td><td>${esc(r.title)}</td><td>${show('logs','status',r)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">No open issues.</div>'}
+ <h2>Subcontractors and suppliers this week</h2>${(()=>{const bk=rows('bookings').filter(r=>inPf(r)&&r.start&&r.start<=w&&(r.end||r.start)>=t&&!['Done','Cancelled'].includes(r.status)).sort((a,b)=>a.start.localeCompare(b.start));return bk.length?`<table class="stack"><thead><tr><th>Date</th><th>Project</th><th>Company</th><th>Work</th><th>Status</th></tr></thead><tbody>${bk.map(r=>`<tr data-k="bookings" data-id="${esc(r._id)}"><td>${esc(fdate(r.start))}${r.end&&r.end!==r.start?' to '+esc(fdate(r.end)):''}</td><td>${esc(pname(r.project))}</td><td>${esc(r.supplier)}</td><td>${esc(r.work)}</td><td>${show('bookings','status',r)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">Nothing booked for the next 7 days.</div>'})()}
  <h2>Materials and tools due this week</h2>${due.length?`<table class="stack"><thead><tr><th>Needed</th><th>Project</th><th>Item</th><th>Status</th></tr></thead><tbody>${due.map(r=>`<tr data-k="materials" data-id="${esc(r._id)}"><td>${esc(fdate(r.needed))}${r.needed<t?' <span class="tag r">late</span>':''}</td><td>${esc(pname(r.project))}</td><td>${esc(r.item)}</td><td>${show('materials','status',r)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">Nothing due in the next 7 days.</div>'}</section></div>`}
 
 function budgetView(){const pid=ui.pf;const C=costs(pid);
@@ -220,7 +227,7 @@ async function del(){const b=$('del');if(b.dataset.c!=='1'){b.dataset.c='1';b.te
 function fail(err){toast(err?.status===413?'That record is too large to save.':err?.status===401?'Sign-in was rejected. Sign out and in again.':'Not saved: check your internet connection and try again.')}
 
 /* ---------- bulk entry grid ---------- */
-const BULK=['txns','field','mgmt','materials','tasks','people','suppliers','projects'];
+const BULK=['txns','field','mgmt','materials','bookings','tasks','people','suppliers','projects'];
 let bulk=null;
 const bulkFields=k=>S[k].f.filter(f=>f[2]!=='textarea'&&(FULL()||f[2]!=='money'));
 const optList=f=>{const [,, type,, opt]=f;
@@ -398,6 +405,9 @@ function buildReport(){const J=window.jspdf?.jsPDF;if(!J)throw new Error('pdf');
  const tk=rows('tasks').filter(x=>inP(x)&&x.status!=='Done'&&(!x.due||x.due<=addDays(r.to,14))).sort((a,b)=>(a.due||'9').localeCompare(b.due||'9'));
  y=pdfHeading(doc,y,'Open tasks (due by '+fdate(addDays(r.to,14))+')');
  y=tk.length?pdfTable(doc,y,['Due','Project','Task','Assigned to','Status','Priority'],tk.map(x=>[x.due?fdate(x.due)+(x.due<today()?' (late)':''):'',pname(x.project),x.title,person(x.owner),x.status,x.priority]),[1,1.4,2.2,1.1,0.8,0.7]):pdfNone(doc,y,'No open tasks.');
+ const bks=rows('bookings').filter(x=>inP(x)&&x.start&&x.start<=addDays(r.to,14)&&(x.end||x.start)>=r.from&&x.status!=='Cancelled').sort((a,b)=>a.start.localeCompare(b.start));
+ y=pdfHeading(doc,y,'Subcontractors and suppliers booked');
+ y=bks.length?pdfTable(doc,y,FULL()?['Dates','Project','Type','Company','Work','Status','Price']:['Dates','Project','Type','Company','Work','Status'],bks.map(x=>{const a=[fdate(x.start)+(x.end&&x.end!==x.start?' to '+fdate(x.end):''),pname(x.project),x.kind,x.supplier,x.work,x.status];if(FULL())a.push(x.cost?E(num(x.cost)):'');return a}),FULL()?[1.3,1.3,0.9,1.2,1.6,0.8,0.8]:[1.3,1.4,1,1.3,1.8,0.8],{right:FULL()?[6]:[],size:8}):pdfNone(doc,y,'No bookings in this period.');
  const until=addDays(r.to,14);const mats=rows('materials').filter(x=>inP(x)&&x.needed&&x.needed<=until&&!['Delivered','On site','Returned','Cancelled'].includes(x.status)).sort((a,b)=>a.needed.localeCompare(b.needed));
  y=pdfHeading(doc,y,'Materials and tools outstanding (needed by '+fdate(until)+')');
  y=mats.length?pdfTable(doc,y,FULL()?['Needed','Project','Item','Qty','Supplier','Status','Est. cost']:['Needed','Project','Item','Qty','Supplier','Status'],mats.map(x=>{const a=[fdate(x.needed)+(x.needed<today()?' (late)':''),pname(x.project),x.item,(x.qty??'')+' '+(x.unit||''),x.supplier,x.status];if(FULL())a.push(E(num(x.cost)));return a}),FULL()?[1,1.3,1.6,0.7,1.1,0.8,0.9]:[1,1.3,1.8,0.7,1.2,0.8],{right:FULL()?[6]:[]}):pdfNone(doc,y,'Nothing outstanding.');
