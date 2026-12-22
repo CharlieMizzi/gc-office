@@ -133,3 +133,15 @@ ul.note{margin:4px 0 12px;padding-left:20px}
  body.side>p.note{margin-left:224px}
 }
 @media(min-width:900px) and (prefers-reduced-motion:reduce){nav,main,body>p.note{transition:none}}
+/* Move tools dialog */
+.mvh{display:flex;align-items:center;gap:10px;font-weight:700;margin:14px 0 8px}.mvh b{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--c);color:#111;font-size:15px}
+.mvlist{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.mvg+.mvg{border-top:1px solid var(--line)}
+.mvgh{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;background:var(--panel);position:sticky;top:0;z-index:1;cursor:pointer;font-weight:400}
+.mvr{display:grid;grid-template-columns:24px 6em minmax(0,1fr) auto;align-items:center;gap:10px;padding:10px 12px;border-top:1px solid var(--line);cursor:pointer;font-weight:400}
+.mvr:hover{background:var(--panel)}.mvr.sel{background:color-mix(in srgb,var(--c) 18%,transparent)}
+.mvr input,.mvgh input{width:20px;height:20px;margin:0;accent-color:var(--c)}
+.mvt{font-variant-numeric:tabular-nums;color:var(--mute)}.mvname{font-weight:600}
+.seg{display:flex;flex-wrap:wrap;gap:8px}.seg .btn.on{background:var(--c);color:#111;border-color:var(--c)}
+@media(max-width:600px){.mvr{grid-template-columns:24px 4.5em minmax(0,1fr)}.mvr .note{display:none}}
+[hidden]{display:none!important}

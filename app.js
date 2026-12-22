@@ -137,7 +137,7 @@ function render(){renderNav();const v=view();document.body.classList.toggle('amb
  $('main').innerHTML=v==='overview'?overview():(v==='budget'?budgetView():'')+table(v);
  if(document.activeElement?.id==='q'){}
 }
-function table(k){const s=S[k];const hasDate=s.f.some(f=>f[2]==='date');const hasProj=s.f.some(f=>f[2]==='project');
+function table(k){const s=S[k];const hasDate=k!=='tools'&&s.f.some(f=>f[2]==='date');const hasProj=s.f.some(f=>f[2]==='project');
  let list=rows(k).filter(r=>!hasProj||inPf(r));
  const dk=s.f.find(f=>f[2]==='date')?.[0];
  if(dk&&ui.from)list=list.filter(r=>(r[dk]||'')>=ui.from);if(dk&&ui.to)list=list.filter(r=>(r[dk]||'')<=ui.to);
@@ -235,26 +235,44 @@ function calc(){if(!ui.modal||ui.modal.bulk||!S[ui.modal.k])return;const {k}=ui.
  if(k==='txns')t=`Total incl. VAT: ${eur(tot(o))}`;
  if(k==='mgmt'&&FULL()&&o.person&&rate(o.person))t=`${eur(num(o.hours)*rate(o.person))} labour cost`;
  $('calc').textContent=t}
-function moveForm(){ui.modal={k:'mv'};const list=rows('tools').filter(r=>!['Retired','Lost'].includes(r.where)).sort((a,b)=>String(a.tag||a.name).localeCompare(String(b.tag||b.name)));
- $('card').classList.add('wide');
- $('card').innerHTML=`<h3>Move tools</h3><p class="note">Tick the tools that are moving, choose where they are going, then press Move.</p>
- <div class="grid"><label>Going to *<select id="mv_where">${TOOL_PLACES.map(p=>`<option ${p==='On site'?'selected':''}>${p}</option>`).join('')}</select></label>
- <label>Project / site<select id="mv_project"><option value=""></option>${rows('projects').filter(p=>!isClosed(p.status)).map(p=>`<option value="${esc(p._id)}" ${p._id===ui.pf?'selected':''}>${esc(pname(p._id))}</option>`).join('')}</select></label>
- <label>With person<select id="mv_person"><option value=""></option>${rows('people').filter(p=>p.active!=='Inactive').sort((a,b)=>String(a.name).localeCompare(b.name)).map(p=>`<option value="${esc(p._id)}">${esc(p.name)}</option>`).join('')}</select></label>
- <label>Note<input id="mv_note" placeholder="e.g. taken by van"></label></div>
- <div class="tools" style="margin-top:12px"><input class="q" id="mv_q" type="search" placeholder="Find a tool" aria-label="Find a tool"></div>
- <div class="plist" id="mv_list">${list.map(r=>`<label class="ck" data-n="${esc(((r.tag||'')+' '+r.name).toLowerCase())}"><input type="checkbox" value="${esc(r._id)}"> ${esc((r.tag?r.tag+' · ':'')+r.name)}<span class="note">${esc(toolLoc(r))}</span></label>`).join('')||'<span class="note">Add tools first.</span>'}</div>
- <p class="err" id="mv_err"></p><div class="acts"><button class="btn p" type="button" id="mv_go">Move</button><button class="btn" type="button" id="cancel">Cancel</button></div>`;
+const MV_DEST=[['In store','Store'],['On site','A site'],['With person','A person'],['In van','The van'],['Under repair','Repair'],['Lost','Lost']];
+let mvSel=new Set(),mvTo='On site';
+function moveForm(){ui.modal={k:'mv'};mvSel=new Set();mvTo='On site';$('card').classList.add('wide');
+ const list=rows('tools').filter(r=>!['Retired'].includes(r.where));
+ const grp=new Map();for(const r of list){const g=r.where==='On site'&&r.project?pname(r.project):r.where==='With person'&&r.person?'With '+person(r.person):(r.where||'Unknown');if(!grp.has(g))grp.set(g,[]);grp.get(g).push(r)}
+ const order=[...grp.keys()].sort((x,y)=>(x==='In store'?'0':'1'+x).localeCompare(y==='In store'?'0':'1'+y));
+ $('card').innerHTML=`<h3>Move tools</h3>
+ <p class="mvh"><b>1</b> Tick the tools that are moving</p>
+ <div class="tools"><input class="q" id="mv_q" type="search" placeholder="Find a tool by name or number" aria-label="Find a tool"><span class="note" id="mv_n">None ticked</span></div>
+ <div class="mvlist" id="mv_list">${order.map((g,gi)=>`<div class="mvg" data-g="${gi}"><label class="mvgh"><input type="checkbox" data-all="${gi}"> <span>Now: <b>${esc(g)}</b></span> <span class="note">${grp.get(g).length} tool${grp.get(g).length===1?'':'s'} · tick to select all</span></label>
+  ${grp.get(g).sort((x,y)=>String(x.tag||x.name).localeCompare(String(y.tag||y.name))).map(r=>`<label class="mvr" data-n="${esc(((r.tag||'')+' '+r.name+' '+(r.category||'')).toLowerCase())}"><input type="checkbox" value="${esc(r._id)}" data-g="${gi}"><span class="mvt">${esc(r.tag||'')}</span><span class="mvname">${esc(r.name)}</span><span class="note">${esc(r.category||'')}</span></label>`).join('')}</div>`).join('')||'<p class="note">No tools yet. Add them with “Add tool” first.</p>'}</div>
+ <p class="mvh"><b>2</b> Where are they going?</p>
+ <div class="seg" id="mv_to">${MV_DEST.map(([v,l])=>`<button type="button" class="btn${v===mvTo?' on':''}" data-to="${v}">${l}</button>`).join('')}</div>
+ <div class="grid" style="margin-top:10px"><label id="mv_pl">Which site? *<select id="mv_project"><option value=""></option>${rows('projects').filter(p=>!isClosed(p.status)).sort((a,b)=>pname(a._id).localeCompare(pname(b._id))).map(p=>`<option value="${esc(p._id)}" ${p._id===ui.pf?'selected':''}>${esc(pname(p._id))}</option>`).join('')}</select></label>
+ <label id="mv_ppl">Who has them? *<select id="mv_person"><option value=""></option>${rows('people').filter(p=>p.active!=='Inactive').sort((a,b)=>String(a.name).localeCompare(b.name)).map(p=>`<option value="${esc(p._id)}">${esc(p.name)}</option>`).join('')}</select></label>
+ <label>Note (optional)<input id="mv_note" placeholder="e.g. taken in the morning van run"></label></div>
+ <p class="err" id="mv_err"></p><div class="acts"><button class="btn p" type="button" id="mv_go" disabled>Move</button><button class="btn" type="button" id="cancel">Cancel</button></div>`;
  $('dlg').classList.add('open');
- $('mv_q').addEventListener('input',e=>{const q=e.target.value.toLowerCase();$('mv_list').querySelectorAll('label').forEach(l=>l.hidden=!!q&&!l.dataset.n.includes(q))});
- $('mv_go').addEventListener('click',doMove)}
-async function doMove(){const sel=[...$('mv_list').querySelectorAll('input:checked')].map(x=>x.value);const where=$('mv_where').value,project=$('mv_project').value,per=$('mv_person').value,note=$('mv_note').value.trim();
- if(!sel.length){$('mv_err').textContent='Tick at least one tool.';return}
- if(where==='On site'&&!project){$('mv_err').textContent='Choose the project / site.';return}
- if(where==='With person'&&!per){$('mv_err').textContent='Choose the person.';return}
+ const c=$('card');
+ $('mv_q').addEventListener('input',e=>{const q=e.target.value.toLowerCase().trim();c.querySelectorAll('.mvr').forEach(l=>l.hidden=!!q&&!l.dataset.n.includes(q));c.querySelectorAll('.mvg').forEach(g=>g.hidden=![...g.querySelectorAll('.mvr')].some(l=>!l.hidden))});
+ $('mv_list').addEventListener('change',e=>{const t=e.target;if(t.dataset.all!=null){c.querySelectorAll(`.mvr input[data-g="${t.dataset.all}"]`).forEach(x=>{if(!x.closest('.mvr').hidden)x.checked=t.checked})}
+  mvSel=new Set([...c.querySelectorAll('.mvr input:checked')].map(x=>x.value));
+  c.querySelectorAll('[data-all]').forEach(a=>{const xs=[...c.querySelectorAll(`.mvr input[data-g="${a.dataset.all}"]`)];a.checked=xs.length&&xs.every(x=>x.checked);a.indeterminate=!a.checked&&xs.some(x=>x.checked)});
+  c.querySelectorAll('.mvr').forEach(l=>l.classList.toggle('sel',l.querySelector('input').checked));mvSync()});
+ $('mv_to').addEventListener('click',e=>{const b=e.target.closest('[data-to]');if(!b)return;mvTo=b.dataset.to;c.querySelectorAll('[data-to]').forEach(x=>x.classList.toggle('on',x===b));mvSync()});
+ $('mv_project').addEventListener('change',mvSync);$('mv_person').addEventListener('change',mvSync);
+ $('mv_go').addEventListener('click',doMove);mvSync()}
+function mvSync(){const site=mvTo==='On site',per=mvTo==='With person',van=mvTo==='In van';
+ $('mv_pl').hidden=!site;$('mv_ppl').hidden=!(per||van);$('mv_ppl').firstChild.textContent=van?'Whose van? (optional) ':'Who has them? * ';
+ const n=mvSel.size;$('mv_n').textContent=n?`${n} tool${n===1?'':'s'} ticked`:'None ticked';
+ const dest=site?pname($('mv_project').value):per?person($('mv_person').value):van?'the van'+($('mv_person').value?' ('+person($('mv_person').value)+')':''):mvTo==='In store'?'the store':mvTo==='Under repair'?'repair':'lost';
+ const ok=n&&(!site||$('mv_project').value)&&(!per||$('mv_person').value);
+ const b=$('mv_go');b.disabled=!ok;b.textContent=!n?'Tick the tools first':site&&!$('mv_project').value?'Choose the site':per&&!$('mv_person').value?'Choose the person':mvTo==='Lost'?`Mark ${n} tool${n===1?'':'s'} as lost`:`Move ${n} tool${n===1?'':'s'} to ${dest}`}
+async function doMove(){const sel=[...mvSel];const where=mvTo,site=where==='On site';const project=site?$('mv_project').value:'';const per=['With person','In van'].includes(where)?$('mv_person').value:'';const note=$('mv_note').value.trim();
+ if(!sel.length)return;
  const b=$('mv_go');b.disabled=true;let n=0,bad=0;const now=new Date().toISOString();
  for(const id of sel){const old=D.tools.get(id);if(!old)continue;b.textContent=`Moving ${++n} of ${sel.length}…`;
-  const doc={...old,where,project:['On site','With person','In van'].includes(where)?project:'',person:per,since:today(),updated:now,updatedBy:acct.name,movedBy:acct.name,moveNote:note};
+  const doc={...old,where,project,person:per,since:today(),updated:now,updatedBy:acct.name,movedBy:acct.name,moveNote:note};
   try{await api({col:'tools',id,data:doc});D.tools.set(id,doc);await logMove(id,old,doc)}catch(e){bad++}}
  cache();toast(bad?`${sel.length-bad} moved, ${bad} failed: try again`:`${sel.length} tool${sel.length===1?'':'s'} moved`);closeForm()}
 function closeForm(){ui.modal=null;$('card').classList.remove('wide');$('dlg').classList.remove('open');render()}
