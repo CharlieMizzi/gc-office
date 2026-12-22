@@ -352,13 +352,82 @@ const monday=d=>{const [y,m,dd]=d.split('-').map(Number);const x=new Date(y,m-1,
 const monthStart=(d,o=0)=>{const [y,m]=d.split('-').map(Number);const x=new Date(y,m-1+o,1);return x.getFullYear()+'-'+pad(x.getMonth()+1)+'-01'};
 const RP=()=>{if(!ui.rp){const t=today();ui.rp={from:monday(t),to:t}}return ui.rp};
 const PRESETS=[['week','This week',t=>[monday(t),t]],['lweek','Last week',t=>[addDays(monday(t),-7),addDays(monday(t),-1)]],['month','This month',t=>[monthStart(t),t]],['lmonth','Last month',t=>[monthStart(t,-1),addDays(monthStart(t),-1)]]];
-function reportsView(){const r=RP();
- return `<h1>Reports</h1><p class="sub">Make a PDF report for one project or all projects over a period. ${FULL()?'It includes costs, revenue and budget.':'It covers hours, site log, issues and materials.'}</p>
+const RSEC=[['summary','Money summary',1],['hours','Hours by person'],['txns','Bookkeeping',1],['time','Field and management time'],['logs','Site log and open issues'],['tasks','Open tasks'],['bookings','Subcontractors and suppliers'],['materials','Materials and tools']];
+const RQUICK=[['all','Everything',null],['mat','Materials only',['materials']],['sub','Subcontractors only',['bookings']],['ms','Materials + subcontractors',['materials','bookings']]];
+const secs=()=>{if(!ui.rs){let v=null;try{v=JSON.parse(localStorage.getItem('gc_rs')||'null')}catch(x){}ui.rs=Array.isArray(v)&&v.length?v:RSEC.map(x=>x[0])}return ui.rs};
+const setSecs=v=>{ui.rs=v;try{localStorage.setItem('gc_rs',JSON.stringify(v))}catch(x){}};
+const secOn=k=>secs().includes(k)&&(FULL()||!RSEC.find(x=>x[0]===k)?.[2]);
+const projOpts=()=>['<option value="">All projects</option>',...rows('projects').sort((a,b)=>String(a.code||a.name).localeCompare(b.code||b.name)).map(p=>`<option value="${esc(p._id)}" ${p._id===ui.pf?'selected':''}>${esc(pname(p._id))}</option>`)].join('');
+const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const mlabel=m=>{const [y,mm]=m.split('-').map(Number);return MONTHS[mm-1]+' '+y};
+const FC=()=>{if(!ui.fc){let hpd=8;try{hpd=num(localStorage.getItem('gc_hpd'))||8}catch(x){}ui.fc={month:monthStart(today(),1).slice(0,7),hpd}}return ui.fc};
+function reportsView(){const r=RP();const sel=secs();
+ const avail=RSEC.filter(x=>FULL()||!x[2]);
+ let out=`<h1>Reports</h1><p class="sub">Make a PDF report for one project or all projects over a period. Tick what it should cover.</p>
+ <div class="tools"><label class="note">Project <select id="rproj">${projOpts()}</select></label></div>
  <div class="tools">${PRESETS.map(([id,l])=>`<button class="btn" data-preset="${id}">${l}</button>`).join('')}</div>
- <div class="tools"><label class="note">From <input type="date" id="rfrom" value="${r.from}"></label><label class="note">To <input type="date" id="rto" value="${r.to}"></label>
- <span class="note">Project: <b>${ui.pf?esc(pname(ui.pf)):'All projects'}</b> (change it with the picker at the top)</span></div>
+ <div class="tools"><label class="note">From <input type="date" id="rfrom" value="${r.from}"></label><label class="note">To <input type="date" id="rto" value="${r.to}"></label></div>
+ <div class="tools"><span class="note">Quick choice:</span>${RQUICK.map(([id,l])=>`<button class="btn" data-rq="${id}">${l}</button>`).join('')}</div>
+ <div class="rsec">${avail.map(([k,l])=>`<label class="ckf"><input type="checkbox" data-rs="${k}" ${sel.includes(k)?'checked':''}> ${l}</label>`).join('')}</div>
  <div class="tools"><button class="btn p" id="rpdf">Download PDF report</button></div>
- <p class="note" id="rmsg"></p>`}
+ <p class="note" id="rmsg"></p>`;
+ if(FULL())out+=forecastView();
+ return out}
+function forecastView(){const f=FC();const F=forecast(f.month,ui.pf,f.hpd);const t0=monthStart(today(),-3);
+ const opts=Array.from({length:16},(_,i)=>monthStart(t0,i).slice(0,7)).map(m=>`<option value="${m}" ${m===f.month?'selected':''}>${mlabel(m)}</option>`).join('');
+ const T=F.tot;const pr=Object.entries(F.P).sort((a,b)=>(b[1].mat+b[1].lab+b[1].sub)-(a[1].mat+a[1].lab+a[1].sub));
+ return `<h2>Spending forecast by month</h2><p class="sub">What we expect to spend in a month on materials, labour and subcontractors${ui.pf?' for '+esc(pname(ui.pf)):', across all projects'}.</p>
+ <div class="tools"><label class="note">Month <select id="fcm">${opts}</select></label><label class="note">Hours per working day <input type="number" id="fch" min="1" max="16" step="0.5" value="${f.hpd}" style="width:6em"></label><button class="btn" id="fcpdf">Download forecast PDF</button></div>
+ <div class="kpis"><div class="kpi" style="--k:var(--amber)"><b>${eur(T.mat)}</b><span>Materials and tools (${F.mats.length} item${F.mats.length===1?'':'s'})</span></div>
+ <div class="kpi" style="--k:var(--blue)"><b>${eur(T.lab)}</b><span>Labour (${h(F.labHrs)} h${F.actual?', '+eur(F.actual)+' already logged':''})</span></div>
+ <div class="kpi" style="--k:var(--green)"><b>${eur(T.sub)}</b><span>Subcontractors and suppliers (${F.subs.length})</span></div>
+ <div class="kpi" style="--k:var(--red)"><b>${eur(T.mat+T.lab+T.sub)}</b><span>Total for ${mlabel(f.month)}</span></div></div>
+ ${pr.length?`<table><thead><tr><th>Project</th><th class="n">Materials</th><th class="n">Labour</th><th class="n">Subcontractors</th><th class="n">Total</th></tr></thead><tbody>${pr.map(([p,v])=>`<tr><td>${esc(p?pname(p)||'Deleted project':'No project')}</td><td class="n">${eur(v.mat)}</td><td class="n">${eur(v.lab)}</td><td class="n">${eur(v.sub)}</td><td class="n"><b>${eur(v.mat+v.lab+v.sub)}</b></td></tr>`).join('')}</tbody></table>`:'<p class="note">Nothing planned for this month yet.</p>'}
+ ${F.notes.length?`<p class="note"><b>To make it more accurate:</b></p><ul class="note">${F.notes.map(n=>`<li>${esc(n)}</li>`).join('')}</ul>`:''}
+ <p class="note">How it is worked out: materials by their "Needed on site by" date and estimated cost; subcontractors by their agreed price, shared across the months they run; labour from hours already logged up to today, and from the Schedule after today (each planned day × hours per day × the person's hourly cost).</p>`}
+const ndays=(a,b)=>Math.round((Date.parse(b)-Date.parse(a))/864e5)+1;
+function forecast(month,pid,hpd){const s=month+'-01',e=addDays(monthStart(s,1),-1),t=today();const inP=x=>!pid||x.project===pid;
+ const P={},L={};const add=(p,k,v)=>{p=p||'';P[p]=P[p]||{mat:0,lab:0,sub:0};P[p][k]+=v};
+ const addL=(id,hrs,cost,plan)=>{const n=person(id)||'Unknown';L[n]=L[n]||{days:0,hrs:0,cost:0,act:0};L[n].hrs+=hrs;L[n].cost+=cost;if(plan)L[n].days++;else L[n].act+=cost};
+ const mats=rows('materials').filter(x=>inP(x)&&x.needed&&x.needed>=s&&x.needed<=e&&!['Cancelled','Returned'].includes(x.status)).sort((a,b)=>a.needed.localeCompare(b.needed));
+ mats.forEach(x=>add(x.project,'mat',num(x.cost)));
+ const subs=rows('bookings').filter(x=>inP(x)&&x.start&&x.status!=='Cancelled').map(x=>{const end=x.end&&x.end>=x.start?x.end:x.start;const a=x.start>s?x.start:s,b=end<e?end:e;if(a>b)return null;const all=ndays(x.start,end),ov=ndays(a,b);return {...x,share:num(x.cost)*ov/all,part:ov<all}}).filter(Boolean).sort((a,b)=>a.start.localeCompare(b.start));
+ subs.forEach(x=>add(x.project,'sub',x.share));
+ let actual=0,planned=0,labHrs=0;const noRate=new Set();
+ for(const x of rows('field')){if(!inP(x)||x.date<s||x.date>e||x.date>t)continue;const hr=fieldHrs(x),v=hr*rate(x.person);actual+=v;labHrs+=hr;add(x.project,'lab',v);addL(x.person,hr,v)}
+ for(const x of rows('mgmt')){if(!inP(x)||x.date<s||x.date>e||x.date>t)continue;const hr=num(x.hours),v=hr*rate(x.person);actual+=v;labHrs+=hr;add(x.project,'lab',v);addL(x.person,hr,v)}
+ const planDates=new Set();
+ for(const x of D.plan.values()){if(!x.project||!x.date||x.date<s||x.date>e)continue;planDates.add(x.date);if(x.date<=t||!inP(x))continue;if(!rate(x.person))noRate.add(person(x.person)||'Unknown');const v=hpd*rate(x.person);planned+=v;labHrs+=hpd;add(x.project,'lab',v);addL(x.person,hpd,v,1)}
+ let unplanned=0;for(let d=(addDays(t,1)>s?addDays(t,1):s);d<=e;d=addDays(d,1)){const [y,m,dd]=d.split('-').map(Number);if(new Date(y,m-1,dd).getDay()===0)continue;if(!planDates.has(d))unplanned++}
+ const tot={mat:0,lab:0,sub:0};Object.values(P).forEach(v=>{tot.mat+=v.mat;tot.lab+=v.lab;tot.sub+=v.sub});
+ const notes=[];const mc=mats.filter(x=>!num(x.cost)).length,sc=subs.filter(x=>!num(x.cost)).length;
+ if(mc)notes.push(`${mc} material${mc===1?' has':'s have'} no estimated cost.`);
+ if(sc)notes.push(`${sc} subcontractor booking${sc===1?' has':'s have'} no agreed price.`);
+ if(noRate.size)notes.push(`No hourly cost set in People for: ${[...noRate].join(', ')}.`);
+ if(unplanned)notes.push(`${unplanned} working day${unplanned===1?'':'s'} in ${mlabel(month)} ${unplanned===1?'has':'have'} nobody on the Schedule yet, so labour may be too low.`);
+ const nd=rows('materials').filter(x=>inP(x)&&!x.needed&&!['Cancelled','Returned','Delivered','On site'].includes(x.status)).length;
+ if(nd)notes.push(`${nd} material${nd===1?' has':'s have'} no "needed by" date, so ${nd===1?'it is':'they are'} not counted in any month.`);
+ const bd=rows('bookings').filter(x=>inP(x)&&!x.start&&x.status!=='Cancelled').length;
+ if(bd)notes.push(`${bd} subcontractor booking${bd===1?' has':'s have'} no start date, so ${bd===1?'it is':'they are'} not counted in any month.`);
+ return {s,e,P,L,mats,subs,actual,planned,labHrs,tot,notes}}
+function buildForecast(){const J=window.jspdf?.jsPDF;if(!J)throw new Error('pdf');const doc=new J({unit:'pt',format:'a4'});const f=FC();const pid=ui.pf;const F=forecast(f.month,pid,f.hpd);const T=F.tot;
+ doc.setFillColor(14,17,22);doc.rect(0,0,595,78,'F');doc.setTextColor(255);doc.setFont('helvetica','bold');doc.setFontSize(18);doc.text('Spending forecast: '+mlabel(f.month),40,36);
+ doc.setFont('helvetica','normal');doc.setFontSize(10);doc.text(pid?pname(pid):'All projects',40,56);doc.text(`Prepared by ${acct.name} on ${fdate(today())}`,555,56,{align:'right'});doc.setTextColor(0);let y=110;
+ y=pdfHeading(doc,y,'Summary');
+ y=pdfTable(doc,y,['Materials and tools','Labour','Subcontractors','Total'],[[E(T.mat),E(T.lab),E(T.sub),E(T.mat+T.lab+T.sub)]],[1,1,1,1],{right:[0,1,2,3]});
+ const pr=Object.entries(F.P).sort((a,b)=>(b[1].mat+b[1].lab+b[1].sub)-(a[1].mat+a[1].lab+a[1].sub));
+ if(!pid&&pr.length){y=pdfHeading(doc,y,'By project');y=pdfTable(doc,y,['Project','Materials','Labour','Subcontractors','Total'],pr.map(([p,v])=>[p?pname(p)||'Deleted project':'No project',E(v.mat),E(v.lab),E(v.sub),E(v.mat+v.lab+v.sub)]),[2,1,1,1,1],{right:[1,2,3,4],total:['Total',E(T.mat),E(T.lab),E(T.sub),E(T.mat+T.lab+T.sub)]})}
+ y=pdfHeading(doc,y,'Materials and tools needed');
+ y=F.mats.length?pdfTable(doc,y,['Needed','Project','Item','Qty','Supplier','Status','Est. cost'],F.mats.map(x=>[fdate(x.needed),pname(x.project),x.item,(x.qty??'')+' '+(x.unit||''),x.supplier,x.status,num(x.cost)?E(num(x.cost)):'not set']),[0.9,1.3,1.6,0.7,1.1,0.8,0.9],{right:[6],total:['Total','','','','','',E(T.mat)]}):pdfNone(doc,y,'No materials needed this month.');
+ y=pdfHeading(doc,y,'Labour');const lp=Object.entries(F.L).sort((a,b)=>b[1].cost-a[1].cost);
+ y=lp.length?pdfTable(doc,y,['Person','Planned days','Hours','Already logged','Cost'],lp.map(([n,v])=>[n,v.days||'',h(v.hrs),v.act?E(v.act):'',E(v.cost)]),[2,0.9,0.8,1,1],{right:[1,2,3,4],total:['Total','',h(F.labHrs),F.actual?E(F.actual):'',E(T.lab)]}):pdfNone(doc,y,'Nobody on the Schedule this month.');
+ y=pdfHeading(doc,y,'Subcontractors and suppliers');
+ y=F.subs.length?pdfTable(doc,y,['Dates','Project','Company','Work','Status','Agreed price','This month'],F.subs.map(x=>[fdate(x.start)+(x.end&&x.end!==x.start?' to '+fdate(x.end):''),pname(x.project),x.supplier,x.work,x.status,num(x.cost)?E(num(x.cost)):'not set',E(x.share)+(x.part?' (part)':'')]),[1.3,1.3,1.1,1.5,0.8,0.9,1],{right:[5,6],size:8,total:['Total','','','','','',E(T.sub)]}):pdfNone(doc,y,'No subcontractors booked this month.');
+ if(F.notes.length){y=pdfHeading(doc,y,'Gaps to fill in');doc.setFontSize(9);F.notes.forEach(n=>{const l=doc.splitTextToSize('• '+n,515);if(y+l.length*12>800){doc.addPage();y=50}doc.text(l,40,y);y+=l.length*12+2})}
+ y+=8;doc.setFontSize(8);doc.setTextColor(110);const how=doc.splitTextToSize(`Materials are counted by their "needed on site by" date. Subcontractor prices are shared across the months a booking runs. Labour uses hours logged up to ${fdate(today())} and, after that, the Schedule at ${f.hpd} hours per working day × each person's hourly cost.`,515);if(y+how.length*11>810){doc.addPage();y=50}doc.text(how,40,y);doc.setTextColor(0);
+ const n=doc.getNumberOfPages();for(let i=1;i<=n;i++){doc.setPage(i);doc.setFontSize(8);doc.setTextColor(120);doc.text(`Page ${i} of ${n}`,555,825,{align:'right'});doc.text('Confidential: contains financial information',40,825);doc.setTextColor(0)}
+ return {doc,name:`gc-forecast-${pid?(D.projects.get(pid)?.code||D.projects.get(pid)?.name||'project').replace(/\W+/g,'-'):'all'}-${f.month}.pdf`}}
+async function downloadForecast(){const m=$('rmsg');try{const {doc,name}=buildForecast();doc.save(name);toast('Forecast downloaded')}catch(e){toast(e.message==='pdf'?'The PDF tool is still loading. Try again in a moment.':'Could not make the forecast.')}}
 function inRange(d){const r=RP();return d&&d>=r.from&&d<=r.to}
 function pdfTable(doc,y,head,rows,widths,opts={}){const L=40,W=515,lh=12;const ws=widths.map(w=>w/widths.reduce((a,b)=>a+b,0)*W);
  const right=opts.right||[];const fs=opts.size||9;
@@ -375,49 +444,49 @@ function pdfNone(doc,y,t){doc.setFontSize(9);doc.setTextColor(110);doc.text(t,40
 const E=n=>(n<0?'-€':'€')+(Math.round(Math.abs(n||0)*100)/100).toLocaleString('en-MT',{minimumFractionDigits:2,maximumFractionDigits:2});
 function buildReport(){const J=window.jspdf?.jsPDF;if(!J)throw new Error('pdf');const doc=new J({unit:'pt',format:'a4'});const r=RP();const pid=ui.pf;const inP=x=>!pid||x.project===pid;
  // header band
- doc.setFillColor(14,17,22);doc.rect(0,0,595,78,'F');doc.setTextColor(255);doc.setFont('helvetica','bold');doc.setFontSize(18);doc.text('GC Projects report',40,36);
+ doc.setFillColor(14,17,22);doc.rect(0,0,595,78,'F');doc.setTextColor(255);doc.setFont('helvetica','bold');doc.setFontSize(18);doc.text(secs().length===1&&secOn('materials')?'Materials report':secs().length===1&&secOn('bookings')?'Subcontractors report':'GC Projects report',40,36);
  doc.setFont('helvetica','normal');doc.setFontSize(10);doc.text(`${pid?pname(pid):'All projects'}  ·  ${fdate(r.from)} to ${fdate(r.to)}`,40,56);
  doc.text(`Prepared by ${acct.name} on ${fdate(today())}`,555,56,{align:'right'});doc.setTextColor(0);let y=110;
  const field=rows('field').filter(x=>inP(x)&&inRange(x.date)).sort((a,b)=>a.date.localeCompare(b.date));
  const mgmt=rows('mgmt').filter(x=>inP(x)&&inRange(x.date)).sort((a,b)=>a.date.localeCompare(b.date));
  const txns=FULL()?rows('txns').filter(x=>inP(x)&&inRange(x.date)).sort((a,b)=>a.date.localeCompare(b.date)):[];
  const fh=field.reduce((a,x)=>a+fieldHrs(x),0),mh=mgmt.reduce((a,x)=>a+num(x.hours),0);
- if(FULL()){const lab=field.reduce((a,x)=>a+fieldHrs(x)*rate(x.person),0)+mgmt.reduce((a,x)=>a+num(x.hours)*rate(x.person),0);
+ if(FULL()&&secOn('summary')){const lab=field.reduce((a,x)=>a+fieldHrs(x)*rate(x.person),0)+mgmt.reduce((a,x)=>a+num(x.hours)*rate(x.person),0);
   let rev=0,exp=0;txns.forEach(x=>x.kind==='Revenue'?rev+=num(x.net):exp+=num(x.net));
   y=pdfHeading(doc,y,'Summary for the period');
   y=pdfTable(doc,y,['Revenue','Expenses','Labour cost','Total cost','Revenue less cost'],[[E(rev),E(exp),E(lab),E(exp+lab),E(rev-exp-lab)]],[1,1,1,1,1.2],{right:[0,1,2,3,4]});
   if(pid){const c=costs(pid);const p=D.projects.get(pid)||{};y=pdfHeading(doc,y,'Project to date');
    y=pdfTable(doc,y,['Contract value','Budget','Cost to date','Budget used','Revenue to date'],[[E(num(p.value)),E(c.bud),E(c.cost),c.bud?Math.round(c.cost/c.bud*100)+'%':'-',E(c.rev)]],[1,1,1,0.8,1],{right:[0,1,2,3,4]})}}
- y=pdfHeading(doc,y,'Hours by person');const by={};
+ if(secOn('hours')){y=pdfHeading(doc,y,'Hours by person');const by={};
  field.forEach(x=>{const n=person(x.person)||'Unknown';by[n]=by[n]||{f:0,m:0,c:0};by[n].f+=fieldHrs(x);by[n].c+=fieldHrs(x)*rate(x.person)});
  mgmt.forEach(x=>{const n=person(x.person)||'Unknown';by[n]=by[n]||{f:0,m:0,c:0};by[n].m+=num(x.hours);by[n].c+=num(x.hours)*rate(x.person)});
  const bp=Object.entries(by).sort((a,b)=>(b[1].f+b[1].m)-(a[1].f+a[1].m));
- y=bp.length?pdfTable(doc,y,FULL()?['Person','Field hours','Management hours','Labour cost']:['Person','Field hours','Management hours'],bp.map(([n,v])=>FULL()?[n,h(v.f),h(v.m),E(v.c)]:[n,h(v.f),h(v.m)]),FULL()?[2,1,1,1]:[2,1,1],{right:[1,2,3],total:FULL()?['Total',h(fh),h(mh),E(bp.reduce((a,[,v])=>a+v.c,0))]:['Total',h(fh),h(mh)]}):pdfNone(doc,y,'No time recorded in this period.');
- if(FULL()){y=pdfHeading(doc,y,'Bookkeeping');
+ y=bp.length?pdfTable(doc,y,FULL()?['Person','Field hours','Management hours','Labour cost']:['Person','Field hours','Management hours'],bp.map(([n,v])=>FULL()?[n,h(v.f),h(v.m),E(v.c)]:[n,h(v.f),h(v.m)]),FULL()?[2,1,1,1]:[2,1,1],{right:[1,2,3],total:FULL()?['Total',h(fh),h(mh),E(bp.reduce((a,[,v])=>a+v.c,0))]:['Total',h(fh),h(mh)]}):pdfNone(doc,y,'No time recorded in this period.')}
+ if(FULL()&&secOn('txns')){y=pdfHeading(doc,y,'Bookkeeping');
   y=txns.length?pdfTable(doc,y,['Date','Type','Project','Category','Supplier / client','Description','Net','VAT','Payment'],txns.map(x=>[fdate(x.date),x.kind,pname(x.project),x.category,x.party,x.desc,E(num(x.net)),E(num(x.vat)),x.status]),[1.05,0.85,1.4,1,1.2,1.5,1.05,0.85,0.8],{right:[6,7],size:8}):pdfNone(doc,y,'No transactions in this period.')}
- y=pdfHeading(doc,y,'Field time');
+ if(secOn('time')){y=pdfHeading(doc,y,'Field time');
  y=field.length?pdfTable(doc,y,['Date','Worker','Project','In','Out','Hours','Work done'],field.map(x=>[fdate(x.date),person(x.person),pname(x.project),x.tin,x.tout,h(fieldHrs(x)),x.task]),[0.9,1.2,1.5,0.5,0.5,0.6,1.8],{right:[5],total:['Total','','','','',h(fh),'']}):pdfNone(doc,y,'No field time in this period.');
  y=pdfHeading(doc,y,'Management time');
- y=mgmt.length?pdfTable(doc,y,['Date','Name','Project','Activity','Hours','Notes'],mgmt.map(x=>[fdate(x.date),person(x.person),pname(x.project),x.activity,h(num(x.hours)),x.notes]),[0.9,1.2,1.5,1.1,0.6,1.8],{right:[4],total:['Total','','','',h(mh),'']}):pdfNone(doc,y,'No management time in this period.');
+ y=mgmt.length?pdfTable(doc,y,['Date','Name','Project','Activity','Hours','Notes'],mgmt.map(x=>[fdate(x.date),person(x.person),pname(x.project),x.activity,h(num(x.hours)),x.notes]),[0.9,1.2,1.5,1.1,0.6,1.8],{right:[4],total:['Total','','','',h(mh),'']}):pdfNone(doc,y,'No management time in this period.')}
  const logs=rows('logs').filter(x=>inP(x)&&inRange(x.date)).sort((a,b)=>a.date.localeCompare(b.date));
- y=pdfHeading(doc,y,'Site log');
+ if(secOn('logs')){y=pdfHeading(doc,y,'Site log');
  y=logs.length?pdfTable(doc,y,['Date','Project','Type','Title','Details','Status'],logs.map(x=>[fdate(x.date),pname(x.project),x.type,x.title,x.detail,x.status]),[0.9,1.3,0.9,1.3,2.4,0.8]):pdfNone(doc,y,'No site log entries in this period.');
  const open=rows('logs').filter(x=>inP(x)&&x.status!=='Resolved'&&(x.type==='Issue'||x.type==='Health & safety'||x.priority==='High'));
  y=pdfHeading(doc,y,'Open issues (all dates)');
- y=open.length?pdfTable(doc,y,['Raised','Project','Issue','Priority','Status','Assigned to'],open.map(x=>[fdate(x.date),pname(x.project),x.title,x.priority,x.status,person(x.owner)]),[0.9,1.4,2.2,0.7,0.8,1]):pdfNone(doc,y,'No open issues.');
+ y=open.length?pdfTable(doc,y,['Raised','Project','Issue','Priority','Status','Assigned to'],open.map(x=>[fdate(x.date),pname(x.project),x.title,x.priority,x.status,person(x.owner)]),[0.9,1.4,2.2,0.7,0.8,1]):pdfNone(doc,y,'No open issues.')}
  const tk=rows('tasks').filter(x=>inP(x)&&x.status!=='Done'&&(!x.due||x.due<=addDays(r.to,14))).sort((a,b)=>(a.due||'9').localeCompare(b.due||'9'));
- y=pdfHeading(doc,y,'Open tasks (due by '+fdate(addDays(r.to,14))+')');
- y=tk.length?pdfTable(doc,y,['Due','Project','Task','Assigned to','Status','Priority'],tk.map(x=>[x.due?fdate(x.due)+(x.due<today()?' (late)':''):'',pname(x.project),x.title,person(x.owner),x.status,x.priority]),[1,1.4,2.2,1.1,0.8,0.7]):pdfNone(doc,y,'No open tasks.');
+ if(secOn('tasks')){y=pdfHeading(doc,y,'Open tasks (due by '+fdate(addDays(r.to,14))+')');
+ y=tk.length?pdfTable(doc,y,['Due','Project','Task','Assigned to','Status','Priority'],tk.map(x=>[x.due?fdate(x.due)+(x.due<today()?' (late)':''):'',pname(x.project),x.title,person(x.owner),x.status,x.priority]),[1,1.4,2.2,1.1,0.8,0.7]):pdfNone(doc,y,'No open tasks.')}
  const bks=rows('bookings').filter(x=>inP(x)&&x.start&&x.start<=addDays(r.to,14)&&(x.end||x.start)>=r.from&&x.status!=='Cancelled').sort((a,b)=>a.start.localeCompare(b.start));
- y=pdfHeading(doc,y,'Subcontractors and suppliers booked');
- y=bks.length?pdfTable(doc,y,FULL()?['Dates','Project','Type','Company','Work','Status','Price']:['Dates','Project','Type','Company','Work','Status'],bks.map(x=>{const a=[fdate(x.start)+(x.end&&x.end!==x.start?' to '+fdate(x.end):''),pname(x.project),x.kind,x.supplier,x.work,x.status+(x.permit?(x.permitDone?'\nPermit done':'\nPERMIT NEEDED'):'')];if(FULL())a.push(x.cost?E(num(x.cost)):'');return a}),FULL()?[1.3,1.3,0.9,1.2,1.6,0.8,0.8]:[1.3,1.4,1,1.3,1.8,0.8],{right:FULL()?[6]:[],size:8}):pdfNone(doc,y,'No bookings in this period.');
+ if(secOn('bookings')){y=pdfHeading(doc,y,'Subcontractors and suppliers booked');
+ y=bks.length?pdfTable(doc,y,FULL()?['Dates','Project','Type','Company','Work','Status','Price']:['Dates','Project','Type','Company','Work','Status'],bks.map(x=>{const a=[fdate(x.start)+(x.end&&x.end!==x.start?' to '+fdate(x.end):''),pname(x.project),x.kind,x.supplier,x.work,x.status+(x.permit?(x.permitDone?'\nPermit done':'\nPERMIT NEEDED'):'')];if(FULL())a.push(x.cost?E(num(x.cost)):'');return a}),FULL()?[1.3,1.3,0.9,1.2,1.6,0.8,0.8]:[1.3,1.4,1,1.3,1.8,0.8],{right:FULL()?[6]:[],size:8}):pdfNone(doc,y,'No bookings in this period.')}
  const until=addDays(r.to,14);const mats=rows('materials').filter(x=>inP(x)&&x.needed&&x.needed<=until&&!['Delivered','On site','Returned','Cancelled'].includes(x.status)).sort((a,b)=>a.needed.localeCompare(b.needed));
- y=pdfHeading(doc,y,'Materials and tools outstanding (needed by '+fdate(until)+')');
- y=mats.length?pdfTable(doc,y,FULL()?['Needed','Project','Item','Qty','Supplier','Status','Est. cost']:['Needed','Project','Item','Qty','Supplier','Status'],mats.map(x=>{const a=[fdate(x.needed)+(x.needed<today()?' (late)':''),pname(x.project),x.item,(x.qty??'')+' '+(x.unit||''),x.supplier,x.status];if(FULL())a.push(E(num(x.cost)));return a}),FULL()?[1,1.3,1.6,0.7,1.1,0.8,0.9]:[1,1.3,1.8,0.7,1.2,0.8],{right:FULL()?[6]:[]}):pdfNone(doc,y,'Nothing outstanding.');
+ if(secOn('materials')){y=pdfHeading(doc,y,'Materials and tools outstanding (needed by '+fdate(until)+')');
+ y=mats.length?pdfTable(doc,y,FULL()?['Needed','Project','Item','Qty','Supplier','Status','Est. cost']:['Needed','Project','Item','Qty','Supplier','Status'],mats.map(x=>{const a=[fdate(x.needed)+(x.needed<today()?' (late)':''),pname(x.project),x.item,(x.qty??'')+' '+(x.unit||''),x.supplier,x.status];if(FULL())a.push(E(num(x.cost)));return a}),FULL()?[1,1.3,1.6,0.7,1.1,0.8,0.9]:[1,1.3,1.8,0.7,1.2,0.8],{right:FULL()?[6]:[]}):pdfNone(doc,y,'Nothing outstanding.')}
  const n=doc.getNumberOfPages();for(let i=1;i<=n;i++){doc.setPage(i);doc.setFontSize(8);doc.setTextColor(120);doc.text(`Page ${i} of ${n}`,555,825,{align:'right'});doc.text(FULL()?'Confidential: contains financial information':'GC Projects Office',40,825);doc.setTextColor(0)}
  const name=`gc-report-${pid?(D.projects.get(pid)?.code||D.projects.get(pid)?.name||'project').replace(/\W+/g,'-'):'all'}-${r.from}-to-${r.to}.pdf`;
  return {doc,name}}
-async function downloadReport(){const m=$('rmsg');try{const {doc,name}=buildReport();doc.save(name);m.textContent='Report downloaded: '+name}
+async function downloadReport(){const m=$('rmsg');if(!RSEC.some(x=>secOn(x[0]))){m.textContent='Tick at least one thing to include.';return}try{const {doc,name}=buildReport();doc.save(name);m.textContent='Report downloaded: '+name}
  catch(e){m.textContent=e.message==='pdf'?'The PDF tool is still loading. Try again in a moment.':'Could not make the report.'}}
 
 /* ---------- CSV ---------- */
@@ -432,11 +501,11 @@ function csv(k){const s=S[k];const list=rows(k).filter(r=>!s.f.some(f=>f[2]==='p
 /* ---------- events ---------- */
 addEventListener('hashchange',()=>{ui.q='';render();scrollTo(0,0)});
 $('pf').addEventListener('change',e=>{ui.pf=e.target.value;try{localStorage.setItem('gc_pf',ui.pf)}catch(x){}render()});
-$('main').addEventListener('change',e=>{const t=e.target;if(t.id==='tpf'){ui.pf=t.value;try{localStorage.setItem('gc_pf',ui.pf)}catch(x){}return render()}if(t.id==='tgrp'){ui.group=t.checked;try{localStorage.setItem('gc_grp',ui.group?'1':'')}catch(x){}return render()}if(t.id==='xlsin'&&t.files?.[0]){const f=t.files[0];t.value='';return importFile(f)}if(t.dataset.plan)return planChange(t);if(t.id==='swsun'){SCH().days=t.checked?7:6;render()}if(t.id==='swmg'){SCH().mgmt=t.checked;render()}});
+$('main').addEventListener('change',e=>{const t=e.target;if(t.id==='tpf'){ui.pf=t.value;try{localStorage.setItem('gc_pf',ui.pf)}catch(x){}return render()}if(t.id==='tgrp'){ui.group=t.checked;try{localStorage.setItem('gc_grp',ui.group?'1':'')}catch(x){}return render()}if(t.id==='xlsin'&&t.files?.[0]){const f=t.files[0];t.value='';return importFile(f)}if(t.dataset.plan)return planChange(t);if(t.dataset.rs){const v=secs().filter(x=>x!==t.dataset.rs);if(t.checked)v.push(t.dataset.rs);setSecs(v);return}if(t.id==='rproj'){ui.pf=t.value;try{localStorage.setItem('gc_pf',ui.pf)}catch(x){}return render()}if(t.id==='fcm'){FC().month=t.value;return render()}if(t.id==='fch'){FC().hpd=Math.min(16,Math.max(1,num(t.value)||8));try{localStorage.setItem('gc_hpd',FC().hpd)}catch(x){}return render()}if(t.id==='swsun'){SCH().days=t.checked?7:6;render()}if(t.id==='swmg'){SCH().mgmt=t.checked;render()}});
 $('main').addEventListener('input',e=>{const t=e.target;if(t.id==='q'){ui.q=t.value;const p=t.selectionStart;render();const n=$('q');n.focus();n.setSelectionRange(p,p)}if(t.id==='from'||t.id==='to'){ui[t.id]=t.value;render()}if(t.id==='rfrom'||t.id==='rto'){RP()[t.id==='rfrom'?'from':'to']=t.value}});
 $('main').addEventListener('click',e=>{const a=e.target.closest('[data-pf]');if(a){ui.pf=a.dataset.pf;return}
  const th=e.target.closest('th[data-s]');if(th){const v=view();const cur=ui.sort[v];ui.sort[v]={k:th.dataset.s,d:cur&&cur.k===th.dataset.s?-cur.d:1};render();return}
- if(e.target.id==='rpdf')return downloadReport();{const sc=SCH();if(e.target.id==='swprev'){sc.from=addDays(sc.from,-7);return render()}if(e.target.id==='swnext'){sc.from=addDays(sc.from,7);return render()}if(e.target.id==='swnow'){sc.from=monday(today());return render()}if(e.target.id==='swcopy')return copyWeek();const fb=e.target.closest('[data-fill]');if(fb)return fillRow(fb.dataset.fill)}const pr=e.target.closest('[data-preset]');if(pr){const p=PRESETS.find(x=>x[0]===pr.dataset.preset);const [f,t]=p[2](today());ui.rp={from:f,to:t};return render()}if(e.target.id==='add')return openForm(view());if(e.target.id==='bulk')return bulkForm(view());if(e.target.id==='mst')return statusForm();if(e.target.id==='csv')return csv(view());
+ if(e.target.id==='rpdf')return downloadReport();if(e.target.id==='fcpdf')return downloadForecast();{const q=e.target.closest('[data-rq]');if(q){const v=RQUICK.find(x=>x[0]===q.dataset.rq)[2];setSecs(v||RSEC.map(x=>x[0]));return render()}}{const sc=SCH();if(e.target.id==='swprev'){sc.from=addDays(sc.from,-7);return render()}if(e.target.id==='swnext'){sc.from=addDays(sc.from,7);return render()}if(e.target.id==='swnow'){sc.from=monday(today());return render()}if(e.target.id==='swcopy')return copyWeek();const fb=e.target.closest('[data-fill]');if(fb)return fillRow(fb.dataset.fill)}const pr=e.target.closest('[data-preset]');if(pr){const p=PRESETS.find(x=>x[0]===pr.dataset.preset);const [f,t]=p[2](today());ui.rp={from:f,to:t};return render()}if(e.target.id==='add')return openForm(view());if(e.target.id==='bulk')return bulkForm(view());if(e.target.id==='mst')return statusForm();if(e.target.id==='csv')return csv(view());
  const tr=e.target.closest('tr[data-id]');if(tr)openForm(tr.dataset.k||view(),tr.dataset.id)});
 $('main').addEventListener('keydown',e=>{if(e.key==='Enter'){const tr=e.target.closest('tr[data-id]');if(tr)openForm(tr.dataset.k||view(),tr.dataset.id)}});
 $('card').addEventListener('submit',save);
