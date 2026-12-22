@@ -168,10 +168,11 @@ function table(k){const s=S[k];const hasDate=k!=='tools'&&s.f.some(f=>f[2]==='da
  if(k==='materials'){const t=today(),w=addDays(t,7);const due=list.filter(r=>r.needed&&r.needed<=w&&!['Delivered','On site','Returned','Cancelled'].includes(r.status));
   extra=due.length?`<p class="sub"><span class="tag r">${due.length} due within 7 days and not yet delivered</span></p>`:''}
  return `${k==='budget'?'':`<h1>${s.t}</h1><p class="sub">${s.sub}</p>`}${extra}
+ <div class="tools acts1"><button class="btn p" id="add" ${canWrite?'':'disabled'}>+ Add ${s.one}</button>${k==='field'?`<button class="btn p" id="crew" ${canWrite?'':'disabled'}>Enter a day for the whole crew</button>`:''}${BULK.includes(k)?`<button class="btn" id="bulk" ${canWrite?'':'disabled'}>Bulk entry (many rows)</button><label class="btn filebtn" ${canWrite?'':'hidden'}>Import from Excel<input type="file" id="xlsin" accept=".xlsx,.xls,.csv" class="sr"></label>`:''}<button class="btn" id="csv">Export CSV</button>${k==='projects'&&FULL()?'<button class="btn p" id="mst">Edit statuses</button>':''}</div>
  <div class="tools"><input class="q" id="q" type="search" placeholder="Search ${s.t.toLowerCase()}" value="${esc(ui.q)}" aria-label="Search">
  ${hasDate?`<input type="date" id="from" value="${ui.from}" aria-label="From date"><input type="date" id="to" value="${ui.to}" aria-label="To date">`:''}
  ${hasProj?`<select id="tpf" aria-label="Project"><option value="">All projects</option>${rows('projects').filter(p=>!isClosed(p.status)||p._id===ui.pf).sort((a,b)=>pname(a._id).localeCompare(pname(b._id))).map(p=>`<option value="${esc(p._id)}" ${p._id===ui.pf?'selected':''}>${esc(pname(p._id))}</option>`).join('')}</select><label class="ck"><input type="checkbox" id="tgrp" ${ui.group?'checked':''}> Group by project</label>`:''}
- <button class="btn p" id="add" ${canWrite?'':'disabled'}>Add ${s.one}</button>${BULK.includes(k)?`<button class="btn" id="bulk" ${canWrite?'':'disabled'}>Bulk entry</button><label class="btn filebtn" ${canWrite?'':'hidden'}>Import from Excel<input type="file" id="xlsin" accept=".xlsx,.xls,.csv" class="sr"></label>`:''}<button class="btn" id="csv">Export CSV</button>${k==='projects'&&FULL()?'<button class="btn p" id="mst">Edit statuses</button>':''}</div>
+</div>
  ${list.length?(ui.group&&hasProj?groups(list).map(([pid,g])=>`<h2 class="grp"><span class="dot" style="--pc:${pid?pcol(pid):'#8a939e'}"></span>${esc(pid?pname(pid):'No project')} <span class="note">${g.length} ${g.length===1?esc(s.one):esc(s.one)+'s'}${k==='tasks'?' · '+g.filter(x=>x.status!=='Done').length+' open':''}</span></h2>`+tbl(g)).join(''):tbl(list))
  :`<div class="empty">${loaded[k]?`Nothing here yet${ui.q||ui.from||ui.to||ui.pf?' for this filter':''}. Use “Add ${s.one}” to start.`:'Loading…'}</div>`}${after}`}
 
@@ -300,7 +301,7 @@ async function del(){const b=$('del');if(b.dataset.c!=='1'){b.dataset.c='1';b.te
 function fail(err){toast(err?.status===413?'That record is too large to save.':err?.status===401?'Sign-in was rejected. Sign out and in again.':'Not saved: check your internet connection and try again.')}
 
 /* ---------- bulk entry grid ---------- */
-const BULK=['tools','txns','field','mgmt','materials','bookings','tasks','people','suppliers','projects'];
+const BULK=['logs','tools','txns','field','mgmt','materials','bookings','tasks','people','suppliers','projects'];
 let bulk=null;
 const bulkFields=k=>S[k].f.filter(f=>f[2]!=='textarea'&&(FULL()||f[2]!=='money'));
 const optList=f=>{const [,, type,, opt]=f;
@@ -314,14 +315,23 @@ function cellHtml(f,v,r,c){if(f[2]==='check')return `<input type="checkbox" data
  if(ol)return `<select ${a}><option value=""></option>${ol.map(([val,t])=>`<option value="${esc(val)}" ${val===v?'selected':''}>${esc(t)}</option>`).join('')}</select>`;
  const t=type==='money'||type==='number'?'number':type==='date'||type==='time'?type:'text';
  return `<input ${a} type="${t}" ${type==='money'?'step="0.01"':type==='number'?'step="any"':''} ${type==='supplierlist'?'list="sl"':''} value="${esc(v)}">`}
+function fillCrew(){const d=$('bday').value;if(!d)return;bulk.day=d;
+ const done=new Set(rows('field').filter(x=>x.date===d).map(x=>x.person));
+ const crew=[...D.plan.values()].filter(x=>x.date===d&&x.project&&!done.has(x.person)).sort((a,b)=>person(a.person).localeCompare(person(b.person)));
+ if(!crew.length){$('berr').textContent=done.size?'Everyone on the Schedule that day already has time recorded.':'Nobody is on the Schedule for that day.';return}
+ const def=S.field.def();const keep=bulk.rows.filter(r=>filled('field',r));
+ bulk.rows=[...keep,...crew.map(x=>({...def,date:d,person:x.person,project:x.project}))];while(bulk.rows.length<10)bulk.rows.push({...def,date:d});
+ drawBulk();$('berr').style.color='var(--green)';$('berr').textContent=`${crew.length} worker${crew.length===1?'':'s'} filled in from the Schedule. Check the times, then press Save all.`}
 function drawBulk(){const {k,rows:rs}=bulk;const fs=bulkFields(k);
  $('card').innerHTML=`<h3>Bulk entry: ${esc(S[k].t)}</h3><p class="note">Fill in a row per ${esc(S[k].one)}, or copy rows from Excel and paste them into the first cell. Columns are taken in this order. Empty rows are skipped. Starred columns are required.</p>
  <div class="scroll bulkwrap"><table class="bulk"><thead><tr><th>#</th>${fs.map(f=>`<th>${esc(f[1])}${f[3]?' *':''}</th>`).join('')}<th></th></tr></thead>
  <tbody>${rs.map((row,r)=>`<tr data-row="${r}"><td class="n">${r+1}</td>${fs.map((f,c)=>`<td>${cellHtml(f,row[f[0]]??'',r,c)}</td>`).join('')}<td><button type="button" class="btn" data-del="${r}" aria-label="Clear row ${r+1}">✕</button></td></tr>`).join('')}</tbody></table></div>
  <datalist id="sl">${rows('suppliers').map(x=>`<option value="${esc(x.name)}">`).join('')}</datalist>
+ ${k==='field'?`<div class="tools" style="margin-top:10px"><span class="note">Quick start: fill in everyone on the Schedule for</span><input type="date" id="bday" value="${bulk.day||today()}" aria-label="Day"><button class="btn" type="button" id="bplan">Fill crew from Schedule</button></div>`:''}
  <p class="calc" id="bsum"></p><p class="err" id="berr"></p>
  <div class="acts"><button class="btn p" type="button" id="bsave">Save all</button><button class="btn" type="button" id="badd">Add 10 rows</button><button class="btn" type="button" id="cancel">Cancel</button></div>`;
  const c=$('card');
+ $('bplan')?.addEventListener('click',fillCrew);
  c.querySelectorAll('[data-r]').forEach(el=>{el.addEventListener(el.tagName==='SELECT'||el.type==='checkbox'?'change':'input',()=>{bulk.rows[el.dataset.r][fs[el.dataset.c][0]]=el.type==='checkbox'?el.checked:el.value;bsum()});el.addEventListener('paste',pasteBulk)});
  c.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{bulk.rows.splice(+b.dataset.del,1);if(!bulk.rows.length)bulk.rows.push({...S[k].def()});drawBulk()});
  $('badd').onclick=()=>{const d=S[k].def();for(let i=0;i<10;i++)bulk.rows.push({...d});drawBulk()};
@@ -591,7 +601,7 @@ $('main').addEventListener('change',e=>{const t=e.target;if(t.id==='tpf'){ui.pf=
 $('main').addEventListener('input',e=>{const t=e.target;if(t.id==='q'){ui.q=t.value;const p=t.selectionStart;render();const n=$('q');n.focus();n.setSelectionRange(p,p)}if(t.id==='from'||t.id==='to'){ui[t.id]=t.value;render()}if(t.id==='rfrom'||t.id==='rto'){RP()[t.id==='rfrom'?'from':'to']=t.value}});
 $('main').addEventListener('click',e=>{const a=e.target.closest('[data-pf]');if(a){ui.pf=a.dataset.pf;return}
  const th=e.target.closest('th[data-s]');if(th){const v=view();const cur=ui.sort[v];ui.sort[v]={k:th.dataset.s,d:cur&&cur.k===th.dataset.s?-cur.d:1};render();return}
- if(e.target.id==='rpdf')return downloadReport();if(e.target.id==='fcpdf')return downloadForecast();{const q=e.target.closest('[data-rq]');if(q){const v=RQUICK.find(x=>x[0]===q.dataset.rq)[2];setSecs(v||RSEC.map(x=>x[0]));return render()}}{const sc=SCH();if(e.target.id==='swprev'){sc.from=addDays(sc.from,-7);return render()}if(e.target.id==='swnext'){sc.from=addDays(sc.from,7);return render()}if(e.target.id==='swnow'){sc.from=monday(today());return render()}if(e.target.id==='swcopy')return copyWeek();const fb=e.target.closest('[data-fill]');if(fb)return fillRow(fb.dataset.fill)}const pr=e.target.closest('[data-preset]');if(pr){const p=PRESETS.find(x=>x[0]===pr.dataset.preset);const [f,t]=p[2](today());ui.rp={from:f,to:t};return render()}if(e.target.id==='add')return openForm(view());if(e.target.id==='tmove')return moveForm();if(e.target.id==='bulk')return bulkForm(view());if(e.target.id==='mst')return statusForm();if(e.target.id==='csv')return csv(view());
+ if(e.target.id==='rpdf')return downloadReport();if(e.target.id==='fcpdf')return downloadForecast();{const q=e.target.closest('[data-rq]');if(q){const v=RQUICK.find(x=>x[0]===q.dataset.rq)[2];setSecs(v||RSEC.map(x=>x[0]));return render()}}{const sc=SCH();if(e.target.id==='swprev'){sc.from=addDays(sc.from,-7);return render()}if(e.target.id==='swnext'){sc.from=addDays(sc.from,7);return render()}if(e.target.id==='swnow'){sc.from=monday(today());return render()}if(e.target.id==='swcopy')return copyWeek();const fb=e.target.closest('[data-fill]');if(fb)return fillRow(fb.dataset.fill)}const pr=e.target.closest('[data-preset]');if(pr){const p=PRESETS.find(x=>x[0]===pr.dataset.preset);const [f,t]=p[2](today());ui.rp={from:f,to:t};return render()}if(e.target.id==='add')return openForm(view());if(e.target.id==='tmove')return moveForm();if(e.target.id==='bulk')return bulkForm(view());if(e.target.id==='crew'){bulkForm('field');$('bday').value=today();return fillCrew()}if(e.target.id==='mst')return statusForm();if(e.target.id==='csv')return csv(view());
  const tr=e.target.closest('tr[data-id]');if(tr)openForm(tr.dataset.k||view(),tr.dataset.id)});
 $('main').addEventListener('keydown',e=>{if(e.key==='Enter'){const tr=e.target.closest('tr[data-id]');if(tr)openForm(tr.dataset.k||view(),tr.dataset.id)}});
 $('card').addEventListener('submit',save);
