@@ -43,12 +43,12 @@ async function readBody(req) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
 }
 
-const OFFICE_COLS = ['projects', 'people', 'txns', 'field', 'mgmt', 'logs', 'materials', 'budget', 'suppliers', 'settings', 'plan', 'tasks', 'bookings'];
+const OFFICE_COLS = ['projects', 'people', 'txns', 'field', 'mgmt', 'logs', 'materials', 'budget', 'suppliers', 'settings', 'plan', 'tasks', 'bookings', 'tools', 'toolmoves'];
 // Full access only: whole collections, and money fields inside shared ones.
 const FULL_ONLY_COLS = ['txns', 'budget'];
 // Staff may read these but only full access may change them (e.g. the project status list).
 const FULL_WRITE_COLS = ['settings'];
-const MONEY_FIELDS = { projects: ['value'], people: ['rate'], materials: ['cost'], bookings: ['cost'] };
+const MONEY_FIELDS = { projects: ['value'], people: ['rate'], materials: ['cost'], bookings: ['cost'], tools: ['value'] };
 const MAX_RECORD = 64 * 1024;
 const key = (col) => `office:${col}`;
 const recId = (v) => (/^[A-Za-z0-9_-]{1,64}$/.test(String(v || '')) ? String(v) : null);

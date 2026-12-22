@@ -19,6 +19,8 @@ const rate=id=>num(D.people.get(id)?.rate);
 const pname=id=>{const p=D.projects.get(id);return p?((p.code?p.code+' · ':'')+p.name):''};
 const person=id=>Array.isArray(id)?id.map(x=>D.people.get(x)?.name||'').filter(Boolean).join(', '):(D.people.get(id)?.name||'');
 const permitTag=r=>!r.permit?'':r.permitDone?'<span class="tag g">Permit done</span>':'<span class="tag r">Permit needed</span>';
+const toolLoc=r=>[r.where==='On site'||r.where==='With person'||r.where==='In van'?'':r.where,pname(r.project),person(r.person)].filter(Boolean).join(' · ')||r.where||'';
+const locTag=r=>`<span class="tag ${({'In store':'','On site':'b','With person':'g','In van':'g','Under repair':'a','Lost':'r','Retired':''})[r.where]||''}">${esc(r.where||'?')}</span> ${esc([pname(r.project),person(r.person)].filter(Boolean).join(' · '))}`;
 const supPhone=n=>{const x=rows('suppliers').find(s=>String(s.name).toLowerCase()===String(n||'').toLowerCase());return x?.phone||''};
 const isPer=t=>t==='person'||t==='people';
 const ids=v=>Array.isArray(v)?v:(v?[v]:[]);
@@ -40,6 +42,8 @@ const stat=n=>statuses().find(x=>x.name===n);
 const isClosed=n=>!!stat(n)?.closed;
 const COST_CATS=['Materials','Labour','Subcontract','Plant & tools','Transport','Fuel','Permits & fees','Overheads','Other'];
 const REV_CATS=['Deposit','Stage payment','Final invoice','Variation','Retention release','Other income'];
+const TOOL_CATS=['Power tool','Hand tool','Plant / machine','Ladder / scaffold','Measuring / laser','Safety','Other'];
+const TOOL_PLACES=['In store','On site','With person','In van','Under repair','Lost','Retired'];
 const BUDGET_CATS=['Labour','Materials','Subcontract','Plant & tools','Transport','Permits & fees','Overheads','Contingency'];
 
 /* field: [key,label,type,required,options/extra] */
@@ -84,6 +88,12 @@ const S={
   f:[['code','Code','text'],['name','Project name','text',1],['client','Client','text'],['site','Site address','text'],['status','Status','select',0,()=>statuses().map(x=>x.name)],['start','Start','date'],['end','Target finish','date'],['value','Contract value €','money'],['notes','Scope and notes','textarea']],
   cols:['code','name','client','site','status','start','end',{k:'value',l:'Contract €',n:1,v:r=>num(r.value),fmt:eur}],
   def:()=>({status:statuses().find(x=>!x.closed)?.name||''})},
+ tools:{t:'Tool log',one:'tool',c:'var(--amber)',sub:'Every company tool and where it is now. Record a move whenever a tool goes to a site, a person, the van, the store or for repair.',
+  f:[['name','Tool','text',1],['tag','Tool no. / serial','text'],['category','Category','select',0,TOOL_CATS],['where','Where is it now','select',1,TOOL_PLACES],['project','Project / site','project'],['person','With person','person'],['since','Since','date'],['value','Value €','money'],['notes','Notes','textarea']],
+  cols:['tag','name','category',{k:'loc',l:'Where now',html:1,v:r=>locTag(r)},{k:'since',l:'Since',v:r=>fdate(r.since)},{k:'mb',l:'Moved by',v:r=>r.movedBy||r.updatedBy||''}],
+  def:()=>({where:'In store',since:today()})},
+ toolmoves:{t:'Tool moves',one:'move',c:'var(--amber)',sub:'',
+  f:[['date','Date','date',1],['time','Time','time'],['tool','Tool','text',1],['from','From','text'],['where','To','select',0,TOOL_PLACES],['project','Project / site','project'],['person','With person','person'],['by','Recorded by','text'],['notes','Notes','text']],cols:['date'],def:()=>({})},
  people:{t:'People',one:'person',c:'var(--mute)',sub:'Workers and managers.',
   f:[['name','Name','text',1],['role','Role','select',1,['Field worker','Management','Office']],['trade','Trade','text'],['rate','Hourly cost €','money'],['phone','Phone','text'],['active','Status','select',0,['Active','Inactive']]],
   cols:['name','role','trade','phone',{k:'rate',l:'Hourly €',n:1,v:r=>num(r.rate),fmt:eur},'active'],
@@ -91,7 +101,7 @@ const S={
 };
 const FULL=()=>acct?.role==='full';
 const tabs=()=>TABS.filter(t=>FULL()||!['txns','budget'].includes(t[0]));
-const TABS=[['overview','Overview','var(--blue)'],['reports','Reports'],['projects','Projects'],['schedule','Schedule'],['tasks','Tasks'],['txns','Bookkeeping'],['field','Field time'],['mgmt','Management time'],['logs','Site log'],['materials','Materials & tools'],['bookings','Subcontractors'],['budget','Budgets'],['suppliers','Suppliers'],['people','People']];
+const TABS=[['overview','Overview','var(--blue)'],['reports','Reports'],['projects','Projects'],['schedule','Schedule'],['tasks','Tasks'],['txns','Bookkeeping'],['field','Field time'],['mgmt','Management time'],['logs','Site log'],['materials','Materials & tools'],['bookings','Subcontractors'],['tools','Tool log'],['budget','Budgets'],['suppliers','Suppliers'],['people','People']];
 
 /* ---------- state ---------- */
 const D={settings:new Map(),plan:new Map()};for(const k in S)D[k]=new Map();
@@ -136,10 +146,13 @@ function table(k){const s=S[k];const hasDate=s.f.some(f=>f[2]==='date');const ha
  <tbody>${L.map(r=>`<tr data-id="${esc(r._id)}" tabindex="0">${cols.map(c=>`<td class="${c.n?'n':''}">${c.html?c.v(r):c.v?esc(c.fmt?c.fmt(c.v(r)):c.v(r)):show(k,c.k,r)}</td>`).join('')}</tr>`).join('')}</tbody>
  ${S2.some(x=>x!=null)?`<tfoot><tr>${cols.map((c,i)=>`<td class="${c.n?'n':''}">${i===0?L.length+(L.length===1?' row':' rows'):S2[i]!=null?esc(c.fmt(S2[i])):''}</td>`).join('')}</tr></tfoot>`:''}</table></div>`};
  const groups=L=>{const m=new Map();L.forEach(r=>{const p=r.project||'';if(!m.has(p))m.set(p,[]);m.get(p).push(r)});return [...m.entries()].sort((a,b)=>(a[0]?pname(a[0]):'~').localeCompare(b[0]?pname(b[0]):'~'))};
- let extra='';
+ let extra='',after='';
  if(k==='txns'){let e=0,r=0;list.forEach(x=>x.kind==='Revenue'?r+=num(x.net):e+=num(x.net));extra=`<div class="kpis"><div class="kpi" style="--k:var(--green)"><b>${eur(r)}</b><span>Revenue (net)</span></div><div class="kpi" style="--k:var(--red)"><b>${eur(e)}</b><span>Expenses (net)</span></div><div class="kpi" style="--k:var(--blue)"><b>${eur(r-e)}</b><span>Difference</span></div><div class="kpi" style="--k:var(--amber)"><b>${eur(list.filter(x=>x.status==='Unpaid'||x.status==='Part paid').reduce((t,x)=>t+tot(x),0))}</b><span>Unpaid / part paid (gross)</span></div></div>`}
  if(k==='field'||k==='mgmt'){const by={};list.forEach(r=>{const n=person(r.person)||'Unknown';by[n]=(by[n]||0)+(k==='field'?fieldHrs(r):num(r.hours))});const mx=Math.max(1,...Object.values(by));const ent=Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,12);
   extra=ent.length?`<h2>Hours by person${ui.from||ui.to?'':' (all dates)'}</h2><div class="bars">${ent.map(([n,v])=>`<div class="brow"><span>${esc(n)}</span><div class="track"><div class="fill" style="width:${v/mx*100}%;background:${S[k].c}"></div></div><b>${h(v)} h</b></div>`).join('')}</div><h2>Entries</h2>`:''}
+ if(k==='tools'){const c={};rows('tools').forEach(r=>c[r.where]=(c[r.where]||0)+1);const mv=rows('toolmoves').filter(x=>!ui.pf||x.project===ui.pf).sort((a,b)=>(b.at||b.date+(b.time||'')).localeCompare(a.at||a.date+(a.time||''))).slice(0,15);
+  extra=`<div class="kpis">${[['In store','var(--mute)'],['On site','var(--blue)'],['With person','var(--green)'],['Under repair','var(--amber)'],['Lost','var(--red)']].filter(([w])=>c[w]||w!=='Lost').map(([w,col])=>`<div class="kpi" style="--k:${col}"><b>${c[w]||0}</b><span>${w}</span></div>`).join('')}</div><div class="tools"><button class="btn p" id="tmove" ${canWrite?'':'disabled'}>Move tools</button><span class="note">Tick several tools and send them to a site, a person or back to the store in one go.</span></div>`;
+  after=mv.length?`<h2>Latest moves</h2><div class="scroll"><table><thead><tr><th>When</th><th>Tool</th><th>From</th><th>To</th><th>By</th></tr></thead><tbody>${mv.map(x=>{const t=D.tools.get(x.tool);return `<tr data-id="${esc(x.tool)}" data-k="tools" tabindex="0"><td>${esc(fdate(x.date))} ${esc(x.time||'')}</td><td>${esc(t?((t.tag?t.tag+' · ':'')+t.name):(x.toolName||'Deleted tool'))}</td><td>${esc(x.from||'')}</td><td>${esc(toolLoc(x))}</td><td>${esc(x.by||'')}</td></tr>`}).join('')}</tbody></table></div>`:''}
  if(k==='materials'){const t=today(),w=addDays(t,7);const due=list.filter(r=>r.needed&&r.needed<=w&&!['Delivered','On site','Returned','Cancelled'].includes(r.status));
   extra=due.length?`<p class="sub"><span class="tag r">${due.length} due within 7 days and not yet delivered</span></p>`:''}
  return `${k==='budget'?'':`<h1>${s.t}</h1><p class="sub">${s.sub}</p>`}${extra}
@@ -148,7 +161,7 @@ function table(k){const s=S[k];const hasDate=s.f.some(f=>f[2]==='date');const ha
  ${hasProj?`<select id="tpf" aria-label="Project"><option value="">All projects</option>${rows('projects').filter(p=>!isClosed(p.status)||p._id===ui.pf).sort((a,b)=>pname(a._id).localeCompare(pname(b._id))).map(p=>`<option value="${esc(p._id)}" ${p._id===ui.pf?'selected':''}>${esc(pname(p._id))}</option>`).join('')}</select><label class="ck"><input type="checkbox" id="tgrp" ${ui.group?'checked':''}> Group by project</label>`:''}
  <button class="btn p" id="add" ${canWrite?'':'disabled'}>Add ${s.one}</button>${BULK.includes(k)?`<button class="btn" id="bulk" ${canWrite?'':'disabled'}>Bulk entry</button><label class="btn filebtn" ${canWrite?'':'hidden'}>Import from Excel<input type="file" id="xlsin" accept=".xlsx,.xls,.csv" class="sr"></label>`:''}<button class="btn" id="csv">Export CSV</button>${k==='projects'&&FULL()?'<button class="btn p" id="mst">Edit statuses</button>':''}</div>
  ${list.length?(ui.group&&hasProj?groups(list).map(([pid,g])=>`<h2 class="grp"><span class="dot" style="--pc:${pid?pcol(pid):'#8a939e'}"></span>${esc(pid?pname(pid):'No project')} <span class="note">${g.length} ${g.length===1?esc(s.one):esc(s.one)+'s'}${k==='tasks'?' · '+g.filter(x=>x.status!=='Done').length+' open':''}</span></h2>`+tbl(g)).join(''):tbl(list))
- :`<div class="empty">${loaded[k]?`Nothing here yet${ui.q||ui.from||ui.to||ui.pf?' for this filter':''}. Use “Add ${s.one}” to start.`:'Loading…'}</div>`}`}
+ :`<div class="empty">${loaded[k]?`Nothing here yet${ui.q||ui.from||ui.to||ui.pf?' for this filter':''}. Use “Add ${s.one}” to start.`:'Loading…'}</div>`}${after}`}
 
 function overview(){if(!FULL())return staffOverview();const pid=ui.pf;const C=costs(pid);const t=today(),w=addDays(t,7);
  const issues=rows('logs').filter(r=>inPf(r)&&r.status!=='Resolved'&&(r.type==='Issue'||r.type==='Health & safety'||r.priority==='High'));
@@ -208,28 +221,56 @@ function openForm(k,id,draft){const s=S[k];const r=draft||(id?D[k].get(id):{...s
  <form id="frm" novalidate><div class="grid">${s.f.filter(f=>FULL()||f[2]!=='money').map(f=>input(k,f,r[f[0]]??'')).join('')}</div><datalist id="sl">${rows('suppliers').map(x=>`<option value="${esc(x.name)}">`).join('')}</datalist>
  <div class="calc" id="calc"></div>
  <div class="acts"><button class="btn p" type="submit" ${canWrite?'':'disabled'}>Save</button><button class="btn" type="button" id="cancel">Cancel</button>${id?`<button class="btn sp" type="button" id="del" ${canWrite?'':'disabled'}>Delete</button>`:''}</div></form>`;
+ if(k==='tools'&&id){const mv=rows('toolmoves').filter(x=>x.tool===id).sort((a,b)=>(b.at||b.date+(b.time||'')).localeCompare(a.at||a.date+(a.time||''))).slice(0,25);
+  $('card').insertAdjacentHTML('beforeend',`<h3 style="margin-top:18px">Where it has been</h3>${mv.length?`<div class="scroll"><table><thead><tr><th>When</th><th>From</th><th>To</th><th>By</th></tr></thead><tbody>${mv.map(x=>`<tr><td>${esc(fdate(x.date))} ${esc(x.time||'')}</td><td>${esc(x.from||'')}</td><td>${esc(toolLoc(x))}</td><td>${esc(x.by||'')}</td></tr>`).join('')}</tbody></table></div>`:'<p class="note">No moves recorded yet.</p>'}`)}
  $('dlg').classList.add('open');calc();setTimeout(()=>$('card').querySelector('input,select,textarea')?.focus(),30)}
 function readForm(){const {k}=ui.modal;const o={};for(const f of S[k].f){const e=$('f_'+f[0]);if(!e)continue;if(f[2]==='people'){o[f[0]]=[...e.querySelectorAll('input:checked')].map(x=>x.value);continue}if(f[2]==='check'){o[f[0]]=e.checked;continue}let v=e.value.trim();if((f[2]==='money'||f[2]==='number')&&v!=='')v=num(v);o[f[0]]=v}return o}
-function calc(){if(!ui.modal||ui.modal.bulk||ui.modal.k==='pw'||ui.modal.k==='st')return;const {k}=ui.modal;const o=readForm();let t='';
+function calc(){if(!ui.modal||ui.modal.bulk||!S[ui.modal.k])return;const {k}=ui.modal;const o=readForm();let t='';
  if(k==='field'){const x=fieldHrs(o);t=`${h(x)} hours${FULL()&&o.person&&rate(o.person)?' · '+eur(x*rate(o.person))+' labour cost':''}`}
  if(k==='txns')t=`Total incl. VAT: ${eur(tot(o))}`;
  if(k==='mgmt'&&FULL()&&o.person&&rate(o.person))t=`${eur(num(o.hours)*rate(o.person))} labour cost`;
  $('calc').textContent=t}
+function moveForm(){ui.modal={k:'mv'};const list=rows('tools').filter(r=>!['Retired','Lost'].includes(r.where)).sort((a,b)=>String(a.tag||a.name).localeCompare(String(b.tag||b.name)));
+ $('card').classList.add('wide');
+ $('card').innerHTML=`<h3>Move tools</h3><p class="note">Tick the tools that are moving, choose where they are going, then press Move.</p>
+ <div class="grid"><label>Going to *<select id="mv_where">${TOOL_PLACES.map(p=>`<option ${p==='On site'?'selected':''}>${p}</option>`).join('')}</select></label>
+ <label>Project / site<select id="mv_project"><option value=""></option>${rows('projects').filter(p=>!isClosed(p.status)).map(p=>`<option value="${esc(p._id)}" ${p._id===ui.pf?'selected':''}>${esc(pname(p._id))}</option>`).join('')}</select></label>
+ <label>With person<select id="mv_person"><option value=""></option>${rows('people').filter(p=>p.active!=='Inactive').sort((a,b)=>String(a.name).localeCompare(b.name)).map(p=>`<option value="${esc(p._id)}">${esc(p.name)}</option>`).join('')}</select></label>
+ <label>Note<input id="mv_note" placeholder="e.g. taken by van"></label></div>
+ <div class="tools" style="margin-top:12px"><input class="q" id="mv_q" type="search" placeholder="Find a tool" aria-label="Find a tool"></div>
+ <div class="plist" id="mv_list">${list.map(r=>`<label class="ck" data-n="${esc(((r.tag||'')+' '+r.name).toLowerCase())}"><input type="checkbox" value="${esc(r._id)}"> ${esc((r.tag?r.tag+' · ':'')+r.name)}<span class="note">${esc(toolLoc(r))}</span></label>`).join('')||'<span class="note">Add tools first.</span>'}</div>
+ <p class="err" id="mv_err"></p><div class="acts"><button class="btn p" type="button" id="mv_go">Move</button><button class="btn" type="button" id="cancel">Cancel</button></div>`;
+ $('dlg').classList.add('open');
+ $('mv_q').addEventListener('input',e=>{const q=e.target.value.toLowerCase();$('mv_list').querySelectorAll('label').forEach(l=>l.hidden=!!q&&!l.dataset.n.includes(q))});
+ $('mv_go').addEventListener('click',doMove)}
+async function doMove(){const sel=[...$('mv_list').querySelectorAll('input:checked')].map(x=>x.value);const where=$('mv_where').value,project=$('mv_project').value,per=$('mv_person').value,note=$('mv_note').value.trim();
+ if(!sel.length){$('mv_err').textContent='Tick at least one tool.';return}
+ if(where==='On site'&&!project){$('mv_err').textContent='Choose the project / site.';return}
+ if(where==='With person'&&!per){$('mv_err').textContent='Choose the person.';return}
+ const b=$('mv_go');b.disabled=true;let n=0,bad=0;const now=new Date().toISOString();
+ for(const id of sel){const old=D.tools.get(id);if(!old)continue;b.textContent=`Moving ${++n} of ${sel.length}…`;
+  const doc={...old,where,project:['On site','With person','In van'].includes(where)?project:'',person:per,since:today(),updated:now,updatedBy:acct.name,movedBy:acct.name,moveNote:note};
+  try{await api({col:'tools',id,data:doc});D.tools.set(id,doc);await logMove(id,old,doc)}catch(e){bad++}}
+ cache();toast(bad?`${sel.length-bad} moved, ${bad} failed: try again`:`${sel.length} tool${sel.length===1?'':'s'} moved`);closeForm()}
 function closeForm(){ui.modal=null;$('card').classList.remove('wide');$('dlg').classList.remove('open');render()}
-async function save(e){e.preventDefault();if(ui.modal?.bulk||ui.modal?.k==='pw'||ui.modal?.k==='st')return;const {k,id}=ui.modal;const o=readForm();
+const moved=(a,b)=>!a||a.where!==b.where||(a.project||'')!==(b.project||'')||(a.person||'')!==(b.person||'');
+async function logMove(toolId,old,doc){const d=new Date();const mv={at:d.toISOString(),date:today(),time:pad(d.getHours())+':'+pad(d.getMinutes()),tool:toolId,toolName:doc.name,from:old?toolLoc(old):'New tool',where:doc.where,project:doc.project||'',person:doc.person||'',by:acct.name,notes:doc.moveNote||''};
+ const id=newId();await api({col:'toolmoves',id,data:mv});D.toolmoves.set(id,mv)}
+async function save(e){e.preventDefault();if(ui.modal?.bulk||!S[ui.modal?.k])return;const {k,id}=ui.modal;const o=readForm();
  const miss=S[k].f.filter(f=>f[3]&&(o[f[0]]===''||o[f[0]]==null)).map(f=>f[1]);
  if(miss.length){toast('Please fill in: '+miss.join(', '));return}
  const now=new Date().toISOString();
  const old=id?D[k].get(id):null;const doc={...o,created:old?.created||now,createdBy:old?.createdBy||acct.name,updated:now,updatedBy:acct.name};
+ if(k==='tools'){if(moved(old,doc)){doc.movedBy=acct.name;if(old&&doc.since===old.since)doc.since=today()}else if(old){doc.movedBy=old.movedBy||''}}
  const rid=id||newId();const btn=$('frm').querySelector('[type=submit]');btn.disabled=true;
- try{await api({col:k,id:rid,data:doc});D[k].set(rid,doc);cache();toast(id?'Saved':'Added');ui.modal=null;$('dlg').classList.remove('open');render()}
+ try{await api({col:k,id:rid,data:doc});D[k].set(rid,doc);if(k==='tools'&&moved(old,doc))await logMove(rid,old,doc).catch(()=>{});cache();toast(id?'Saved':'Added');ui.modal=null;$('dlg').classList.remove('open');render()}
  catch(err){btn.disabled=false;fail(err)}}
 async function del(){const b=$('del');if(b.dataset.c!=='1'){b.dataset.c='1';b.textContent='Tap again to delete';b.classList.add('d');return}
  const {k,id}=ui.modal;try{await api({col:k,id,delete:true});D[k].delete(id);cache();toast('Deleted');closeForm()}catch(err){fail(err)}}
 function fail(err){toast(err?.status===413?'That record is too large to save.':err?.status===401?'Sign-in was rejected. Sign out and in again.':'Not saved: check your internet connection and try again.')}
 
 /* ---------- bulk entry grid ---------- */
-const BULK=['txns','field','mgmt','materials','bookings','tasks','people','suppliers','projects'];
+const BULK=['tools','txns','field','mgmt','materials','bookings','tasks','people','suppliers','projects'];
 let bulk=null;
 const bulkFields=k=>S[k].f.filter(f=>f[2]!=='textarea'&&(FULL()||f[2]!=='money'));
 const optList=f=>{const [,, type,, opt]=f;
@@ -284,7 +325,7 @@ async function saveBulk(){const {k}=bulk;const fs=bulkFields(k);const todo=bulk.
  for(const [i,r] of good){btn.textContent=`Saving ${++n} of ${good.length}…`;const now=new Date().toISOString();const doc={};
   for(const f of fs){let v=r[f[0]];if(f[2]==='people')v=ids(v);if((f[2]==='money'||f[2]==='number')&&v!==''&&v!=null)v=num(v);doc[f[0]]=v??''}
   Object.assign(doc,{created:now,createdBy:acct.name,updated:now,updatedBy:acct.name});const id=newId();
-  try{await api({col:k,id,data:doc});D[k].set(id,doc);done.add(i)}catch(e){}}
+  try{if(k==='tools'){doc.movedBy=acct.name;doc.since=doc.since||today()}await api({col:k,id,data:doc});D[k].set(id,doc);done.add(i);if(k==='tools')await logMove(id,null,doc).catch(()=>{})}catch(e){}}
  cache();const failed=good.length-done.size;
  if(!failed&&!bad.length){toast(`${done.size} saved`);closeForm();return}
  bulk.rows=bulk.rows.filter((r,i)=>!done.has(i));drawBulk();$('card').querySelectorAll('tbody tr').forEach((tr,i)=>{const r=bulk.rows[i];if(r&&filled(k,r)&&fs.some(f=>f[3]&&(r[f[0]]===''||r[f[0]]==null)))tr.classList.add('badrow')});
@@ -505,7 +546,7 @@ $('main').addEventListener('change',e=>{const t=e.target;if(t.id==='tpf'){ui.pf=
 $('main').addEventListener('input',e=>{const t=e.target;if(t.id==='q'){ui.q=t.value;const p=t.selectionStart;render();const n=$('q');n.focus();n.setSelectionRange(p,p)}if(t.id==='from'||t.id==='to'){ui[t.id]=t.value;render()}if(t.id==='rfrom'||t.id==='rto'){RP()[t.id==='rfrom'?'from':'to']=t.value}});
 $('main').addEventListener('click',e=>{const a=e.target.closest('[data-pf]');if(a){ui.pf=a.dataset.pf;return}
  const th=e.target.closest('th[data-s]');if(th){const v=view();const cur=ui.sort[v];ui.sort[v]={k:th.dataset.s,d:cur&&cur.k===th.dataset.s?-cur.d:1};render();return}
- if(e.target.id==='rpdf')return downloadReport();if(e.target.id==='fcpdf')return downloadForecast();{const q=e.target.closest('[data-rq]');if(q){const v=RQUICK.find(x=>x[0]===q.dataset.rq)[2];setSecs(v||RSEC.map(x=>x[0]));return render()}}{const sc=SCH();if(e.target.id==='swprev'){sc.from=addDays(sc.from,-7);return render()}if(e.target.id==='swnext'){sc.from=addDays(sc.from,7);return render()}if(e.target.id==='swnow'){sc.from=monday(today());return render()}if(e.target.id==='swcopy')return copyWeek();const fb=e.target.closest('[data-fill]');if(fb)return fillRow(fb.dataset.fill)}const pr=e.target.closest('[data-preset]');if(pr){const p=PRESETS.find(x=>x[0]===pr.dataset.preset);const [f,t]=p[2](today());ui.rp={from:f,to:t};return render()}if(e.target.id==='add')return openForm(view());if(e.target.id==='bulk')return bulkForm(view());if(e.target.id==='mst')return statusForm();if(e.target.id==='csv')return csv(view());
+ if(e.target.id==='rpdf')return downloadReport();if(e.target.id==='fcpdf')return downloadForecast();{const q=e.target.closest('[data-rq]');if(q){const v=RQUICK.find(x=>x[0]===q.dataset.rq)[2];setSecs(v||RSEC.map(x=>x[0]));return render()}}{const sc=SCH();if(e.target.id==='swprev'){sc.from=addDays(sc.from,-7);return render()}if(e.target.id==='swnext'){sc.from=addDays(sc.from,7);return render()}if(e.target.id==='swnow'){sc.from=monday(today());return render()}if(e.target.id==='swcopy')return copyWeek();const fb=e.target.closest('[data-fill]');if(fb)return fillRow(fb.dataset.fill)}const pr=e.target.closest('[data-preset]');if(pr){const p=PRESETS.find(x=>x[0]===pr.dataset.preset);const [f,t]=p[2](today());ui.rp={from:f,to:t};return render()}if(e.target.id==='add')return openForm(view());if(e.target.id==='tmove')return moveForm();if(e.target.id==='bulk')return bulkForm(view());if(e.target.id==='mst')return statusForm();if(e.target.id==='csv')return csv(view());
  const tr=e.target.closest('tr[data-id]');if(tr)openForm(tr.dataset.k||view(),tr.dataset.id)});
 $('main').addEventListener('keydown',e=>{if(e.key==='Enter'){const tr=e.target.closest('tr[data-id]');if(tr)openForm(tr.dataset.k||view(),tr.dataset.id)}});
 $('card').addEventListener('submit',save);
