@@ -100,7 +100,7 @@ const S={
   def:()=>({role:'Field worker',active:'Active'})}
 };
 const FULL=()=>acct?.role==='full';
-const tabs=()=>TABS.filter(t=>FULL()||!['txns','budget'].includes(t[0]));
+const tabs=()=>TABS.filter(t=>FULL()||!['txns','budget','reports'].includes(t[0]));
 const TABS=[['overview','Overview','var(--blue)'],['reports','Reports'],['projects','Projects'],['schedule','Schedule'],['tasks','Tasks'],['txns','Bookkeeping'],['field','Field time'],['mgmt','Management time'],['logs','Site log'],['materials','Materials & tools'],['bookings','Subcontractors'],['tools','Tool log'],['budget','Budgets'],['suppliers','Suppliers'],['people','People']];
 
 /* ---------- state ---------- */
@@ -423,10 +423,10 @@ const monday=d=>{const [y,m,dd]=d.split('-').map(Number);const x=new Date(y,m-1,
 const monthStart=(d,o=0)=>{const [y,m]=d.split('-').map(Number);const x=new Date(y,m-1+o,1);return x.getFullYear()+'-'+pad(x.getMonth()+1)+'-01'};
 const RP=()=>{if(!ui.rp){const t=today();ui.rp={from:monday(t),to:t}}return ui.rp};
 const PRESETS=[['week','This week',t=>[monday(t),t]],['lweek','Last week',t=>[addDays(monday(t),-7),addDays(monday(t),-1)]],['month','This month',t=>[monthStart(t),t]],['lmonth','Last month',t=>[monthStart(t,-1),addDays(monthStart(t),-1)]]];
-const RSEC=[['summary','Money summary',1],['hours','Hours by person'],['txns','Bookkeeping',1],['time','Field and management time'],['logs','Site log and open issues'],['tasks','Open tasks'],['bookings','Subcontractors and suppliers'],['materials','Materials and tools']];
+const RSEC=[['summary','Money summary',1],['revenue','Revenue',1],['hours','Hours by person'],['txns','Bookkeeping',1],['time','Field and management time'],['logs','Site log and open issues'],['tasks','Open tasks'],['bookings','Subcontractors and suppliers'],['materials','Materials and tools']];
 const RQUICK=[['all','Everything',null],['mat','Materials only',['materials']],['sub','Subcontractors only',['bookings']],['ms','Materials + subcontractors',['materials','bookings']]];
-const secs=()=>{if(!ui.rs){let v=null;try{v=JSON.parse(localStorage.getItem('gc_rs')||'null')}catch(x){}ui.rs=Array.isArray(v)&&v.length?v:RSEC.map(x=>x[0])}return ui.rs};
-const setSecs=v=>{ui.rs=v;try{localStorage.setItem('gc_rs',JSON.stringify(v))}catch(x){}};
+const secs=()=>{if(!ui.rs){let v=null;try{v=JSON.parse(localStorage.getItem('gc_rs2')||'null')}catch(x){}ui.rs=Array.isArray(v)&&v.length?v:RSEC.map(x=>x[0])}return ui.rs};
+const setSecs=v=>{ui.rs=v;try{localStorage.setItem('gc_rs2',JSON.stringify(v))}catch(x){}};
 const secOn=k=>secs().includes(k)&&(FULL()||!RSEC.find(x=>x[0]===k)?.[2]);
 const projOpts=()=>['<option value="">All projects</option>',...rows('projects').sort((a,b)=>String(a.code||a.name).localeCompare(b.code||b.name)).map(p=>`<option value="${esc(p._id)}" ${p._id===ui.pf?'selected':''}>${esc(pname(p._id))}</option>`)].join('');
 const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -434,7 +434,7 @@ const mlabel=m=>{const [y,mm]=m.split('-').map(Number);return MONTHS[mm-1]+' '+y
 const FC=()=>{if(!ui.fc){let hpd=8;try{hpd=num(localStorage.getItem('gc_hpd'))||8}catch(x){}ui.fc={month:monthStart(today(),1).slice(0,7),hpd}}return ui.fc};
 function reportsView(){const r=RP();const sel=secs();
  const avail=RSEC.filter(x=>FULL()||!x[2]);
- let out=`<h1>Reports</h1><p class="sub">Make a PDF report for one project or all projects over a period. Tick what it should cover.</p>
+ let out=`<h1>Reports</h1><p class="sub">Make a PDF report for one project or all projects over a period. Tick what it should cover. Only the full-access login sees this page.</p>
  <div class="tools"><label class="note">Project <select id="rproj">${projOpts()}</select></label></div>
  <div class="tools">${PRESETS.map(([id,l])=>`<button class="btn" data-preset="${id}">${l}</button>`).join('')}</div>
  <div class="tools"><label class="note">From <input type="date" id="rfrom" value="${r.from}"></label><label class="note">To <input type="date" id="rto" value="${r.to}"></label></div>
@@ -447,13 +447,15 @@ function reportsView(){const r=RP();const sel=secs();
 function forecastView(){const f=FC();const F=forecast(f.month,ui.pf,f.hpd);const t0=monthStart(today(),-3);
  const opts=Array.from({length:16},(_,i)=>monthStart(t0,i).slice(0,7)).map(m=>`<option value="${m}" ${m===f.month?'selected':''}>${mlabel(m)}</option>`).join('');
  const T=F.tot;const pr=Object.entries(F.P).sort((a,b)=>(b[1].mat+b[1].lab+b[1].sub)-(a[1].mat+a[1].lab+a[1].sub));
- return `<h2>Spending forecast by month</h2><p class="sub">What we expect to spend in a month on materials, labour and subcontractors${ui.pf?' for '+esc(pname(ui.pf)):', across all projects'}.</p>
+ return `<h2>Monthly forecast: spending and revenue</h2><p class="sub">What we expect to spend in a month on materials, labour and subcontractors, and the revenue expected${ui.pf?' for '+esc(pname(ui.pf)):', across all projects'}.</p>
  <div class="tools"><label class="note">Month <select id="fcm">${opts}</select></label><label class="note">Hours per working day <input type="number" id="fch" min="1" max="16" step="0.5" value="${f.hpd}" style="width:6em"></label><button class="btn" id="fcpdf">Download forecast PDF</button></div>
  <div class="kpis"><div class="kpi" style="--k:var(--amber)"><b>${eur(T.mat)}</b><span>Materials and tools (${F.mats.length} item${F.mats.length===1?'':'s'})</span></div>
  <div class="kpi" style="--k:var(--blue)"><b>${eur(T.lab)}</b><span>Labour (${h(F.labHrs)} h${F.actual?', '+eur(F.actual)+' already logged':''})</span></div>
  <div class="kpi" style="--k:var(--green)"><b>${eur(T.sub)}</b><span>Subcontractors and suppliers (${F.subs.length})</span></div>
- <div class="kpi" style="--k:var(--red)"><b>${eur(T.mat+T.lab+T.sub)}</b><span>Total for ${mlabel(f.month)}</span></div></div>
- ${pr.length?`<table><thead><tr><th>Project</th><th class="n">Materials</th><th class="n">Labour</th><th class="n">Subcontractors</th><th class="n">Total</th></tr></thead><tbody>${pr.map(([p,v])=>`<tr><td>${esc(p?pname(p)||'Deleted project':'No project')}</td><td class="n">${eur(v.mat)}</td><td class="n">${eur(v.lab)}</td><td class="n">${eur(v.sub)}</td><td class="n"><b>${eur(v.mat+v.lab+v.sub)}</b></td></tr>`).join('')}</tbody></table>`:'<p class="note">Nothing planned for this month yet.</p>'}
+ <div class="kpi" style="--k:var(--red)"><b>${eur(T.mat+T.lab+T.sub)}</b><span>Total spending in ${mlabel(f.month)}</span></div></div>
+ <div class="kpis"><div class="kpi" style="--k:var(--green)"><b>${eur(F.rev.all)}</b><span>Revenue expected (${eur(F.rev.paid)} already received)</span></div>
+ <div class="kpi" style="--k:${F.rev.all-(T.mat+T.lab+T.sub)<0?'var(--red)':'var(--green)'}"><b>${eur(F.rev.all-(T.mat+T.lab+T.sub))}</b><span>Revenue less spending</span></div></div>
+ ${pr.length?`<table><thead><tr><th>Project</th><th class="n">Materials</th><th class="n">Labour</th><th class="n">Subcontractors</th><th class="n">Total spending</th><th class="n">Revenue</th><th class="n">Revenue less spending</th></tr></thead><tbody>${pr.map(([p,v])=>`<tr><td>${esc(p?pname(p)||'Deleted project':'No project')}</td><td class="n">${eur(v.mat)}</td><td class="n">${eur(v.lab)}</td><td class="n">${eur(v.sub)}</td><td class="n"><b>${eur(v.mat+v.lab+v.sub)}</b></td><td class="n">${eur(v.rev||0)}</td><td class="n">${eur((v.rev||0)-(v.mat+v.lab+v.sub))}</td></tr>`).join('')}</tbody></table>`:'<p class="note">Nothing planned for this month yet.</p>'}
  ${F.notes.length?`<p class="note"><b>To make it more accurate:</b></p><ul class="note">${F.notes.map(n=>`<li>${esc(n)}</li>`).join('')}</ul>`:''}
  <p class="note">How it is worked out: materials by their "Needed on site by" date and estimated cost; subcontractors by their agreed price, shared across the months they run; labour from hours already logged up to today, and from the Schedule after today (each planned day × hours per day × the person's hourly cost).</p>`}
 const ndays=(a,b)=>Math.round((Date.parse(b)-Date.parse(a))/864e5)+1;
@@ -470,6 +472,9 @@ function forecast(month,pid,hpd){const s=month+'-01',e=addDays(monthStart(s,1),-
  const planDates=new Set();
  for(const x of D.plan.values()){if(!x.project||!x.date||x.date<s||x.date>e)continue;planDates.add(x.date);if(x.date<=t||!inP(x))continue;if(!rate(x.person))noRate.add(person(x.person)||'Unknown');const v=hpd*rate(x.person);planned+=v;labHrs+=hpd;add(x.project,'lab',v);addL(x.person,hpd,v,1)}
  let unplanned=0;for(let d=(addDays(t,1)>s?addDays(t,1):s);d<=e;d=addDays(d,1)){const [y,m,dd]=d.split('-').map(Number);if(new Date(y,m-1,dd).getDay()===0)continue;if(!planDates.has(d))unplanned++}
+ const revs=rows('txns').filter(x=>x.kind==='Revenue'&&inP(x)&&x.date>=s&&x.date<=e).sort((a,b)=>a.date.localeCompare(b.date));
+ revs.forEach(x=>{const p=x.project||'';P[p]=P[p]||{mat:0,lab:0,sub:0};P[p].rev=(P[p].rev||0)+num(x.net)});
+ const rev={all:0,paid:0};revs.forEach(x=>{rev.all+=num(x.net);if(x.status==='Paid')rev.paid+=num(x.net)});
  const tot={mat:0,lab:0,sub:0};Object.values(P).forEach(v=>{tot.mat+=v.mat;tot.lab+=v.lab;tot.sub+=v.sub});
  const notes=[];const mc=mats.filter(x=>!num(x.cost)).length,sc=subs.filter(x=>!num(x.cost)).length;
  if(mc)notes.push(`${mc} material${mc===1?' has':'s have'} no estimated cost.`);
@@ -480,14 +485,17 @@ function forecast(month,pid,hpd){const s=month+'-01',e=addDays(monthStart(s,1),-
  if(nd)notes.push(`${nd} material${nd===1?' has':'s have'} no "needed by" date, so ${nd===1?'it is':'they are'} not counted in any month.`);
  const bd=rows('bookings').filter(x=>inP(x)&&!x.start&&x.status!=='Cancelled').length;
  if(bd)notes.push(`${bd} subcontractor booking${bd===1?' has':'s have'} no start date, so ${bd===1?'it is':'they are'} not counted in any month.`);
- return {s,e,P,L,mats,subs,actual,planned,labHrs,tot,notes}}
+ if(!revs.length)notes.push(`No revenue dated in ${mlabel(month)} yet. Enter expected stage payments and invoices in Bookkeeping as Revenue, with the date you expect them and Payment set to Unpaid, and they will show here.`);
+ return {s,e,P,L,mats,subs,actual,planned,labHrs,tot,notes,revs,rev}}
 function buildForecast(){const J=window.jspdf?.jsPDF;if(!J)throw new Error('pdf');const doc=new J({unit:'pt',format:'a4'});const f=FC();const pid=ui.pf;const F=forecast(f.month,pid,f.hpd);const T=F.tot;
- doc.setFillColor(14,17,22);doc.rect(0,0,595,78,'F');doc.setTextColor(255);doc.setFont('helvetica','bold');doc.setFontSize(18);doc.text('Spending forecast: '+mlabel(f.month),40,36);
+ doc.setFillColor(14,17,22);doc.rect(0,0,595,78,'F');doc.setTextColor(255);doc.setFont('helvetica','bold');doc.setFontSize(18);doc.text('Monthly forecast: '+mlabel(f.month),40,36);
  doc.setFont('helvetica','normal');doc.setFontSize(10);doc.text(pid?pname(pid):'All projects',40,56);doc.text(`Prepared by ${acct.name} on ${fdate(today())}`,555,56,{align:'right'});doc.setTextColor(0);let y=110;
  y=pdfHeading(doc,y,'Summary');
- y=pdfTable(doc,y,['Materials and tools','Labour','Subcontractors','Total'],[[E(T.mat),E(T.lab),E(T.sub),E(T.mat+T.lab+T.sub)]],[1,1,1,1],{right:[0,1,2,3]});
+ y=pdfTable(doc,y,['Materials and tools','Labour','Subcontractors','Total spending','Revenue expected','Revenue less spending'],[[E(T.mat),E(T.lab),E(T.sub),E(T.mat+T.lab+T.sub),E(F.rev.all),E(F.rev.all-(T.mat+T.lab+T.sub))]],[1,1,1,1,1,1.1],{right:[0,1,2,3,4,5]});
  const pr=Object.entries(F.P).sort((a,b)=>(b[1].mat+b[1].lab+b[1].sub)-(a[1].mat+a[1].lab+a[1].sub));
- if(!pid&&pr.length){y=pdfHeading(doc,y,'By project');y=pdfTable(doc,y,['Project','Materials','Labour','Subcontractors','Total'],pr.map(([p,v])=>[p?pname(p)||'Deleted project':'No project',E(v.mat),E(v.lab),E(v.sub),E(v.mat+v.lab+v.sub)]),[2,1,1,1,1],{right:[1,2,3,4],total:['Total',E(T.mat),E(T.lab),E(T.sub),E(T.mat+T.lab+T.sub)]})}
+ if(!pid&&pr.length){y=pdfHeading(doc,y,'By project');y=pdfTable(doc,y,['Project','Materials','Labour','Subcontr.','Spending','Revenue','Rev. less spending'],pr.map(([p,v])=>[p?pname(p)||'Deleted project':'No project',E(v.mat),E(v.lab),E(v.sub),E(v.mat+v.lab+v.sub),E(v.rev||0),E((v.rev||0)-(v.mat+v.lab+v.sub))]),[1.8,1,1,1,1,1,1.1],{right:[1,2,3,4,5,6],size:8,total:['Total',E(T.mat),E(T.lab),E(T.sub),E(T.mat+T.lab+T.sub),E(F.rev.all),E(F.rev.all-(T.mat+T.lab+T.sub))]})}
+ y=pdfHeading(doc,y,'Revenue expected');
+ y=F.revs.length?pdfTable(doc,y,['Date','Project','Type','Client','Invoice no.','Net','Payment'],F.revs.map(x=>[fdate(x.date),pname(x.project),x.category,x.party,x.ref,E(num(x.net)),x.status]),[0.95,1.5,1.1,1.3,0.9,1,0.8],{right:[5],total:['Total','','','','',E(F.rev.all),'']}):pdfNone(doc,y,'No revenue dated in this month yet.');
  y=pdfHeading(doc,y,'Materials and tools needed');
  y=F.mats.length?pdfTable(doc,y,['Needed','Project','Item','Qty','Supplier','Status','Est. cost'],F.mats.map(x=>[fdate(x.needed),pname(x.project),x.item,(x.qty??'')+' '+(x.unit||''),x.supplier,x.status,num(x.cost)?E(num(x.cost)):'not set']),[0.9,1.3,1.6,0.7,1.1,0.8,0.9],{right:[6],total:['Total','','','','','',E(T.mat)]}):pdfNone(doc,y,'No materials needed this month.');
  y=pdfHeading(doc,y,'Labour');const lp=Object.entries(F.L).sort((a,b)=>b[1].cost-a[1].cost);
@@ -528,6 +536,13 @@ function buildReport(){const J=window.jspdf?.jsPDF;if(!J)throw new Error('pdf');
   y=pdfTable(doc,y,['Revenue','Expenses','Labour cost','Total cost','Revenue less cost'],[[E(rev),E(exp),E(lab),E(exp+lab),E(rev-exp-lab)]],[1,1,1,1,1.2],{right:[0,1,2,3,4]});
   if(pid){const c=costs(pid);const p=D.projects.get(pid)||{};y=pdfHeading(doc,y,'Project to date');
    y=pdfTable(doc,y,['Contract value','Budget','Cost to date','Budget used','Revenue to date'],[[E(num(p.value)),E(c.bud),E(c.cost),c.bud?Math.round(c.cost/c.bud*100)+'%':'-',E(c.rev)]],[1,1,1,0.8,1],{right:[0,1,2,3,4]})}}
+ if(FULL()&&secOn('revenue')){const rv=rows('txns').filter(x=>x.kind==='Revenue'&&inP(x)&&inRange(x.date)).sort((a,b)=>a.date.localeCompare(b.date));
+  y=pdfHeading(doc,y,'Revenue');
+  if(rv.length){const bp={};rv.forEach(x=>{const k=x.project||'';bp[k]=bp[k]||{n:0,p:0,u:0};bp[k].n+=num(x.net);if(x.status==='Paid')bp[k].p+=num(x.net);else bp[k].u+=num(x.net)});
+   const T=Object.values(bp).reduce((a,v)=>({n:a.n+v.n,p:a.p+v.p,u:a.u+v.u}),{n:0,p:0,u:0});
+   if(!pid)y=pdfTable(doc,y,['Project','Invoiced (net)','Received','Not yet received'],Object.entries(bp).sort((a,b)=>b[1].n-a[1].n).map(([k,v])=>[k?pname(k)||'Deleted project':'No project',E(v.n),E(v.p),E(v.u)]),[2,1,1,1],{right:[1,2,3],total:['Total',E(T.n),E(T.p),E(T.u)]});
+   y=pdfTable(doc,y,['Date','Project','Type','Client','Invoice no.','Net','VAT','Payment'],rv.map(x=>[fdate(x.date),pname(x.project),x.category,x.party,x.ref,E(num(x.net)),E(num(x.vat)),x.status]),[0.95,1.4,1.1,1.2,0.9,1,0.8,0.8],{right:[5,6],size:8,total:['Total','','','','',E(T.n),'','']})}
+  else y=pdfNone(doc,y,'No revenue recorded in this period.')}
  if(secOn('hours')){y=pdfHeading(doc,y,'Hours by person');const by={};
  field.forEach(x=>{const n=person(x.person)||'Unknown';by[n]=by[n]||{f:0,m:0,c:0};by[n].f+=fieldHrs(x);by[n].c+=fieldHrs(x)*rate(x.person)});
  mgmt.forEach(x=>{const n=person(x.person)||'Unknown';by[n]=by[n]||{f:0,m:0,c:0};by[n].m+=num(x.hours);by[n].c+=num(x.hours)*rate(x.person)});
