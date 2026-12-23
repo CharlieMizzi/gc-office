@@ -56,6 +56,10 @@ Revenue is not sent; it is entered in Cashflow by hand. The Office app is the ma
 expenses, so change them here, not in Cashflow. **Send all expenses** pushes everything again
 (safe to repeat, nothing is duplicated). The link is stored on the server only.
 
+In the other direction, a planned payable in Cashflow can be paid with **Paid, send to Office**. It
+arrives here as a Paid expense in Bookkeeping (added by "Cashflow app") and goes on to Zoho Books.
+This works as soon as the link above is connected.
+
 ## Zoho Books link
 
 The full login has a **Zoho Books** button. Connect once with a Zoho **Self Client** (the screen

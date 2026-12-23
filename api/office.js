@@ -146,6 +146,50 @@ async function cfSend(entries) {
     return 'failed';
   }
 }
+// ---- Expenses arriving from Cashflow ----
+// A planned payable paid in the Cashflow app is recorded here as a Paid
+// expense. The Cashflow server calls with X-Cashflow-Account; only the account
+// this app is linked to is accepted.
+//   POST { fromCashflow: { list: true } }  -> { projects: [{ id, name }], categories }
+//   POST { fromCashflow: { expense } }     -> { entry, zoho }  (entry = what Cashflow records)
+// The record id comes from the payable id, so a repeated call never adds a second one.
+const COST_CATS = ['Materials', 'Labour', 'Subcontract', 'Plant & tools', 'Transport', 'Fuel', 'Permits & fees', 'Overheads', 'Other'];
+const METHODS = ['Bank transfer', 'Card', 'Cash', 'Cheque', 'Direct debit'];
+async function fromCashflow(req, res) {
+  const cfg = await loadCfg(true);
+  if (req.method !== 'POST' || !cfg || !cfg.cashflow || !same(req.headers['x-cashflow-account'], cfg.cashflow.acct)) {
+    return res.status(403).json({ error: 'Not linked' });
+  }
+  const b = (await readBody(req)).fromCashflow || {};
+  const projects = parseAll(await kv.hgetall(key('projects')));
+  if (b.list) {
+    const list = Object.entries(projects).map(([id, p]) => ({ id, name: [p.code, p.name].filter(Boolean).join(' · ') || id }));
+    list.sort((x, y) => x.name.localeCompare(y.name));
+    return res.status(200).json({ projects: list, categories: COST_CATS, methods: METHODS });
+  }
+  const e = b.expense || {};
+  const id = recId('cf_' + String(e.payableId || ''));
+  const text = (v, n) => String(v || '').trim().slice(0, n);
+  const net = Math.round(num(e.net) * 100) / 100, vat = Math.round(num(e.vat) * 100) / 100;
+  if (!id || !e.payableId || !/^\d{4}-\d{2}-\d{2}$/.test(String(e.date || '')) || !COST_CATS.includes(e.category) || !(net > 0) || vat < 0) {
+    return res.status(400).json({ error: 'Bad expense' });
+  }
+  if (e.project && !projects[e.project]) return res.status(400).json({ error: 'Unknown project' });
+  let rec = parse(await kv.hget(key('txns'), id));
+  if (!rec) {
+    const now = new Date().toISOString();
+    rec = {
+      date: e.date, kind: 'Expense', project: e.project || '', category: e.category, party: text(e.party, 200), ref: text(e.ref, 50),
+      desc: text(e.desc, 300), net, vat, status: 'Paid', method: METHODS.includes(e.method) ? e.method : 'Bank transfer', notes: '',
+      created: now, createdBy: 'Cashflow app', updated: now, updatedBy: 'Cashflow app',
+    };
+    await kv.hset(key('txns'), { [id]: JSON.stringify(rec) });
+    await kv.hset(VER, { txns: stamp() });
+  }
+  const zb = await zoho.send(id, rec, rec.project ? projects[rec.project] : null);
+  // Cashflow records the entry itself, in the same write that removes the payable.
+  return res.status(200).json({ entry: cfEntry(id, rec, projects), zoho: zb });
+}
 const zoho = makeZoho({ kv, loadCfg: (fresh) => loadCfg(fresh), saveCfg: (cfg) => saveCfg(cfg) });
 const parseAll = (hash) => Object.fromEntries(Object.entries(hash || {}).map(([id, v]) => [id, parse(v)]).filter(([, r]) => r));
 
@@ -159,6 +203,7 @@ function strip(col, rec) {
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   try {
+    if (req.headers['x-cashflow-account']) return await fromCashflow(req, res);
     const role = await roleOf(req);
     if (role === 'setup') {
       // First run: nobody has chosen the passwords yet.
