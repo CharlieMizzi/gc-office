@@ -22,8 +22,13 @@ const r2 = (v) => Math.round(num(v) * 100) / 100;
 const parse = (v) => { try { const r = typeof v === 'string' ? JSON.parse(v) : v; return r && typeof r === 'object' ? r : null; } catch { return null; } };
 
 class ZohoError extends Error {
-  constructor(message, code) { super(message); this.zoho = code; }
+  constructor(message, code, status) { super(message); this.zoho = code; this.status = status; }
 }
+// Zoho ids can be longer than JavaScript can hold as a number. If one ever
+// arrives unquoted, keep it exact by reading it as text.
+const readJson = (text) => { try { return JSON.parse(String(text).replace(/("\w*_id"\s*:\s*)(\d{16,})/g, '$1"$2"')); } catch { return {}; } };
+// True when Zoho says the entry is no longer there (someone removed it in Zoho Books).
+const gone = (err) => err instanceof ZohoError && (err.status === 404 || /does ?n.t exist|not exist|invalid value passed for \w*_id/i.test(err.message));
 
 async function timed(url, init, ms = 7000) {
   const ctl = new AbortController();
@@ -60,8 +65,8 @@ export function makeZoho({ kv, loadCfg, saveCfg }) {
         body: body ? JSON.stringify(body) : undefined,
       });
       if (r.status === 401 && !fresh) continue;
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok || (j.code !== undefined && j.code !== 0)) throw new ZohoError(j.message || 'Zoho Books ' + r.status, j.code ?? r.status);
+      const j = readJson(await r.text().catch(() => ''));
+      if (!r.ok || (j.code !== undefined && j.code !== 0)) throw new ZohoError(j.message || 'Zoho Books ' + r.status, j.code ?? r.status, r.status);
       return j;
     }
     throw new ZohoError('Zoho Books refused the sign-in', 'auth');
@@ -177,9 +182,12 @@ export function makeZoho({ kv, loadCfg, saveCfg }) {
   }
 
   // Remove whatever this link created for one record. Throws if Zoho refuses.
+  // If the entry was already removed in Zoho Books, that is the wanted result.
   async function remove(z, id, link) {
-    if (link.type === 'expense') await call(z, 'DELETE', `/expenses/${link.id}`);
-    else await call(z, 'DELETE', `/bills/${link.id}`);
+    try {
+      if (link.type === 'expense') await call(z, 'DELETE', `/expenses/${link.id}`);
+      else await call(z, 'DELETE', `/bills/${link.id}`);
+    } catch (err) { if (!gone(err)) throw err; }
     await delLink(id);
   }
 
@@ -193,7 +201,7 @@ export function makeZoho({ kv, loadCfg, saveCfg }) {
     try {
       z = await getZ();
       if (!z || !z.refresh) return { state: 'off' };
-      const link = await getLink(id);
+      let link = await getLink(id);
       const isExpense = rec && rec.kind === 'Expense' && r2(num(rec.net) + num(rec.vat)) > 0;
       if (!isExpense) {
         if (link) await remove(z, id, link);
@@ -206,8 +214,12 @@ export function makeZoho({ kv, loadCfg, saveCfg }) {
       const paid = !(rec.status === 'Unpaid' || rec.status === 'Part paid');
       const party = String(rec.party || '').trim().slice(0, 200);
 
+      // An entry removed by hand in Zoho Books is made again from this record.
+      const lost = async (err) => { if (!gone(err)) throw err; await delLink(id); link = null; };
+      if (link && link.type === 'bill' && !link.payment) {
+        try { await call(z, 'PUT', `/bills/${link.id}`, billBody(z, id, rec, project, account, link.vendor)); } catch (err) { await lost(err); }
+      }
       if (link && link.type === 'bill') {
-        if (!link.payment) await call(z, 'PUT', `/bills/${link.id}`, billBody(z, id, rec, project, account, link.vendor));
         if (paid && !link.payment) {
           const pay = await call(z, 'POST', '/vendorpayments', {
             vendor_id: link.vendor, date: rec.date, amount: r2(num(rec.net) + num(rec.vat)),
@@ -222,10 +234,11 @@ export function makeZoho({ kv, loadCfg, saveCfg }) {
       }
       if (link && link.type === 'expense') {
         if (paid) {
-          await call(z, 'PUT', `/expenses/${link.id}`, expenseBody(z, rec, project, account, link.vendor || (party ? await vendorId(z, party) : '')));
-          return { state: 'sent' };
-        }
-        await remove(z, id, link); // was paid, now unpaid: becomes a Bill below
+          try {
+            await call(z, 'PUT', `/expenses/${link.id}`, expenseBody(z, rec, project, account, link.vendor || (party ? await vendorId(z, party) : '')));
+            return { state: 'sent' };
+          } catch (err) { await lost(err); }
+        } else await remove(z, id, link); // was paid, now unpaid: becomes a Bill below
       }
       if (paid) {
         const vendor = party ? await vendorId(z, party) : '';
