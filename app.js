@@ -54,6 +54,7 @@ const LISTS=[['cost','Bookkeeping: expense categories',COST_CATS,['txns','catego
  ['logtype','Site log: entry types',['Daily info','Instruction','Issue','Delivery','Health & safety','Variation request'],['logs','type']],
  ['matkind','Materials & tools: types',['Material','Tool','Plant hire'],['materials','kind']],
  ['bookkind','Subcontractors: types',['Subcontractor','Supplier delivery','Plant hire','Service'],['bookings','kind']],
+ ['bookstatus','Subcontractors: statuses',['Requested','Quoted','Booked','Confirmed','On site','Done','Cancelled'],['bookings','status'],'Keep “Done” and “Cancelled” with those names: Done bookings drop off the Overview, and Cancelled ones are left out of costs and reports.'],
  ['toolcat','Tool log: categories',TOOL_CATS,['tools','category']],
  ['stage','Project plan: stage names',STAGES,['phases','name']]];
 const LST=id=>{const v=D.settings?.get('lists')?.items?.[id];return Array.isArray(v)&&v.length?v:(LISTS.find(x=>x[0]===id)?.[2]||[])};
@@ -89,7 +90,7 @@ const S={
   cols:['project','category','desc',{k:'amount',l:'Budget €',n:1,v:r=>num(r.amount),fmt:eur}],
   def:()=>({category:'Materials'})},
  bookings:{t:'Subcontractors & suppliers',one:'booking',c:'var(--green)',sub:'Book subcontractors and suppliers on a project, and track them from request to done.',
-  f:[['project','Project','project',1],['kind','Type','select',1,()=>LST('bookkind')],['supplier','Company','supplierlist',1],['work','Work / scope','text',1],['start','Start / delivery date','date'],['end','Finish date','date'],['status','Status','select',1,['Requested','Quoted','Booked','Confirmed','On site','Done','Cancelled']],['permit','Local permit needed','check'],['permitDone','Permit obtained','check'],['cost','Agreed price €','money'],['notes','Notes','textarea']],
+  f:[['project','Project','project',1],['kind','Type','select',1,()=>LST('bookkind')],['supplier','Company','supplierlist',1],['work','Work / scope','text',1],['start','Start / delivery date','date'],['end','Finish date','date'],['status','Status','select',1,()=>LST('bookstatus')],['permit','Local permit needed','check'],['permitDone','Permit obtained','check'],['cost','Agreed price €','money'],['notes','Notes','textarea']],
   cols:['start','project','kind','supplier','work','end','status',{k:'pm',l:'Permit',html:1,v:r=>permitTag(r)},{k:'ph',l:'Phone',v:r=>supPhone(r.supplier)},{k:'cost',l:'Price €',n:1,v:r=>num(r.cost),fmt:eur}],
   def:()=>({kind:'Subcontractor',status:'Requested'})},
  suppliers:{t:'Suppliers',one:'supplier',c:'var(--green)',sub:'Supplier and subcontractor contacts and information.',
@@ -721,7 +722,7 @@ function settingsView(){const sts=statuses();
 let lDraft=null;
 function listForm(id){const L=LISTS.find(x=>x[0]===id);lDraft={id,items:LST(id).map(n=>({name:n,was:n}))};ui.modal={k:'lst'};drawList();$('dlg').classList.add('open')}
 function drawList(){const L=LISTS.find(x=>x[0]===lDraft.id);const [col,f,flt]=L[3];const used=n=>n?rows(col).filter(r=>(!flt||flt(r))&&r[f]===n).length:0;
- $('card').innerHTML=`<h3>${esc(L[1])}</h3><p class="note">Type to rename. Renaming updates the entries that use it. Removing a choice keeps old entries as they are.</p>
+ $('card').innerHTML=`<h3>${esc(L[1])}</h3><p class="note">Type to rename. Renaming updates the entries that use it. Removing a choice keeps old entries as they are.</p>${L[4]?`<p class="note"><b>${esc(L[4])}</b></p>`:''}
  <div class="bars">${lDraft.items.map((x,i)=>`<div class="strow"><input data-li="${i}" value="${esc(x.name)}" aria-label="Choice ${i+1}"><span class="note">${used(x.was)?`used ${used(x.was)}×`:''}</span><button class="btn" type="button" data-lup="${i}" aria-label="Move up" ${i?'':'disabled'}>↑</button><button class="btn" type="button" data-lrm="${i}">Remove</button></div>`).join('')}</div>
  <div class="acts"><button class="btn" type="button" id="ladd">+ Add a choice</button><button class="btn" type="button" id="lreset">Back to the original list</button></div><p class="err" id="lerr2"></p>
  <div class="acts"><button class="btn p" type="button" id="lsave">Save</button><button class="btn" type="button" id="cancel">Cancel</button></div>`;
