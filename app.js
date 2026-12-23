@@ -45,11 +45,23 @@ const REV_CATS=['Deposit','Stage payment','Final invoice','Variation','Retention
 const TOOL_CATS=['Power tool','Hand tool','Plant / machine','Ladder / scaffold','Measuring / laser','Safety','Other'];
 const TOOL_PLACES=['In store','On site','With person','In van','Under repair','Lost','Retired'];
 const BUDGET_CATS=['Labour','Materials','Subcontract','Plant & tools','Transport','Permits & fees','Overheads','Contingency'];
+const STAGES=['Site set-up','Demolition / strip-out','Excavation','Structure','Masonry','Roofing','First fix (plumbing & electrical)','Plastering','Screeding','Tiling','Second fix','Joinery','Painting & finishes','Snagging','Handover'];
+/* Lists Charles can edit in Settings. Each: [id, label, defaults, [collection, field, filter]] */
+const LISTS=[['cost','Bookkeeping: expense categories',COST_CATS,['txns','category',r=>r.kind!=='Revenue']],
+ ['rev','Bookkeeping: revenue categories',REV_CATS,['txns','category',r=>r.kind==='Revenue']],
+ ['budget','Budget categories',BUDGET_CATS,['budget','category']],
+ ['activity','Management time: activities',['Site visit','Planning','Quoting / estimating','Client meeting','Supplier meeting','Design','Admin','Travel'],['mgmt','activity']],
+ ['logtype','Site log: entry types',['Daily info','Instruction','Issue','Delivery','Health & safety','Variation request'],['logs','type']],
+ ['matkind','Materials & tools: types',['Material','Tool','Plant hire'],['materials','kind']],
+ ['bookkind','Subcontractors: types',['Subcontractor','Supplier delivery','Plant hire','Service'],['bookings','kind']],
+ ['toolcat','Tool log: categories',TOOL_CATS,['tools','category']],
+ ['stage','Project plan: stage names',STAGES,['phases','name']]];
+const LST=id=>{const v=D.settings?.get('lists')?.items?.[id];return Array.isArray(v)&&v.length?v:(LISTS.find(x=>x[0]===id)?.[2]||[])};
 
 /* field: [key,label,type,required,options/extra] */
 const S={
  txns:{t:'Bookkeeping',one:'transaction',c:'var(--blue)',sub:'Daily expenses and revenue, per project. Amounts in euro.',
-  f:[['date','Date','date',1],['kind','Type','select',1,['Expense','Revenue']],['project','Project','project'],['category','Category','select',1,[...COST_CATS,...REV_CATS]],['party','Supplier / client','supplierlist'],['ref','Invoice / receipt no.','text'],['desc','Description','text'],['net','Net amount €','money',1],['vat','VAT €','money'],['status','Payment','select',0,['Paid','Unpaid','Part paid']],['method','Method','select',0,['Bank transfer','Card','Cash','Cheque','Direct debit']],['notes','Notes','textarea']],
+  f:[['date','Date','date',1],['kind','Type','select',1,['Expense','Revenue']],['project','Project','project'],['category','Category','select',1,()=>[...LST('cost'),...LST('rev')]],['party','Supplier / client','supplierlist'],['ref','Invoice / receipt no.','text'],['desc','Description','text'],['net','Net amount €','money',1],['vat','VAT €','money'],['status','Payment','select',0,['Paid','Unpaid','Part paid']],['method','Method','select',0,['Bank transfer','Card','Cash','Cheque','Direct debit']],['notes','Notes','textarea']],
   cols:['date','kind','project','category','party','desc','status',{k:'total',l:'Total €',n:1,v:r=>tot(r),fmt:eur}],
   def:()=>({date:today(),kind:'Expense',status:'Paid',method:'Bank transfer'})},
  field:{t:'Field time',one:'time entry',c:'var(--amber)',sub:'Admin records each field worker\'s time in and out, and the project they worked on.',
@@ -57,7 +69,7 @@ const S={
   cols:['date','person','project','tin','tout',{k:'hrs',l:'Hours',n:1,v:r=>fieldHrs(r),fmt:h},{k:'cost',l:'Cost €',n:1,v:r=>fieldHrs(r)*rate(r.person),fmt:eur},'task'],
   def:()=>({date:today(),tin:'07:00',tout:'16:00',brk:30})},
  mgmt:{t:'Management time',one:'time entry',c:'var(--red)',sub:'Managers record the hours they spend on each project.',
-  f:[['date','Date','date',1],['person','Name','person',1,'Management'],['project','Project','project',1],['hours','Hours','number',1],['activity','Activity','select',0,['Site visit','Planning','Quoting / estimating','Client meeting','Supplier meeting','Design','Admin','Travel']],['notes','Notes','textarea']],
+  f:[['date','Date','date',1],['person','Name','person',1,'Management'],['project','Project','project',1],['hours','Hours','number',1],['activity','Activity','select',0,()=>LST('activity')],['notes','Notes','textarea']],
   cols:['date','person','project','activity',{k:'hours',l:'Hours',n:1,v:r=>num(r.hours),fmt:h},{k:'cost',l:'Cost €',n:1,v:r=>num(r.hours)*rate(r.person),fmt:eur},'notes'],
   def:()=>({date:today(),activity:'Site visit'})},
  tasks:{t:'Tasks',one:'task',c:'var(--blue)',sub:'Book tasks for each project: who does what, and by when.',
@@ -65,19 +77,19 @@ const S={
   cols:['due','project','title','owner','status','priority','start'],
   def:()=>({status:'To do',priority:'Normal',start:today()})},
  logs:{t:'Site log',one:'log entry',c:'var(--green)',sub:'Daily information, instructions and issues for each project.',
-  f:[['date','Date','date',1],['project','Project','project',1],['type','Type','select',1,['Daily info','Instruction','Issue','Delivery','Health & safety','Variation request']],['title','Title','text',1],['detail','Details','textarea'],['priority','Priority','select',0,['Low','Normal','High']],['status','Status','select',0,['Open','In progress','Resolved']],['owner','Assigned to','person']],
+  f:[['date','Date','date',1],['project','Project','project',1],['type','Type','select',1,()=>LST('logtype')],['title','Title','text',1],['detail','Details','textarea'],['priority','Priority','select',0,['Low','Normal','High']],['status','Status','select',0,['Open','In progress','Resolved']],['owner','Assigned to','person']],
   cols:['date','project','type','title','priority','status','owner'],
   def:()=>({date:today(),type:'Daily info',priority:'Normal',status:'Open'})},
  materials:{t:'Materials & tools',one:'item',c:'var(--amber)',sub:'What each project needs, and by when.',
-  f:[['project','Project','project',1],['kind','Type','select',1,['Material','Tool','Plant hire']],['item','Item','text',1],['qty','Quantity','number'],['unit','Unit','text'],['needed','Needed on site by','date'],['supplier','Supplier','supplierlist'],['cost','Estimated cost €','money'],['status','Status','select',0,['Needed','Quoted','Ordered','Delivered','On site','Returned','Cancelled']],['notes','Notes','textarea']],
+  f:[['project','Project','project',1],['kind','Type','select',1,()=>LST('matkind')],['item','Item','text',1],['qty','Quantity','number'],['unit','Unit','text'],['needed','Needed on site by','date'],['supplier','Supplier','supplierlist'],['cost','Estimated cost €','money'],['status','Status','select',0,['Needed','Quoted','Ordered','Delivered','On site','Returned','Cancelled']],['notes','Notes','textarea']],
   cols:['needed','project','kind','item',{k:'qtyu',l:'Qty',v:r=>(r.qty??'')+' '+(r.unit||'')},'supplier','status',{k:'cost',l:'Est. €',n:1,v:r=>num(r.cost),fmt:eur}],
   def:()=>({kind:'Material',status:'Needed'})},
  budget:{t:'Budgets',one:'budget line',c:'var(--blue)',sub:'Budget per project and category, compared with actual cost from bookkeeping and time sheets.',
-  f:[['project','Project','project',1],['category','Category','select',1,BUDGET_CATS],['desc','Description','text'],['amount','Budget €','money',1]],
+  f:[['project','Project','project',1],['category','Category','select',1,()=>LST('budget')],['desc','Description','text'],['amount','Budget €','money',1]],
   cols:['project','category','desc',{k:'amount',l:'Budget €',n:1,v:r=>num(r.amount),fmt:eur}],
   def:()=>({category:'Materials'})},
  bookings:{t:'Subcontractors & suppliers',one:'booking',c:'var(--green)',sub:'Book subcontractors and suppliers on a project, and track them from request to done.',
-  f:[['project','Project','project',1],['kind','Type','select',1,['Subcontractor','Supplier delivery','Plant hire','Service']],['supplier','Company','supplierlist',1],['work','Work / scope','text',1],['start','Start / delivery date','date'],['end','Finish date','date'],['status','Status','select',1,['Requested','Quoted','Booked','Confirmed','On site','Done','Cancelled']],['permit','Local permit needed','check'],['permitDone','Permit obtained','check'],['cost','Agreed price €','money'],['notes','Notes','textarea']],
+  f:[['project','Project','project',1],['kind','Type','select',1,()=>LST('bookkind')],['supplier','Company','supplierlist',1],['work','Work / scope','text',1],['start','Start / delivery date','date'],['end','Finish date','date'],['status','Status','select',1,['Requested','Quoted','Booked','Confirmed','On site','Done','Cancelled']],['permit','Local permit needed','check'],['permitDone','Permit obtained','check'],['cost','Agreed price €','money'],['notes','Notes','textarea']],
   cols:['start','project','kind','supplier','work','end','status',{k:'pm',l:'Permit',html:1,v:r=>permitTag(r)},{k:'ph',l:'Phone',v:r=>supPhone(r.supplier)},{k:'cost',l:'Price €',n:1,v:r=>num(r.cost),fmt:eur}],
   def:()=>({kind:'Subcontractor',status:'Requested'})},
  suppliers:{t:'Suppliers',one:'supplier',c:'var(--green)',sub:'Supplier and subcontractor contacts and information.',
@@ -89,7 +101,7 @@ const S={
   cols:['code','name','client','site','status','start','end',{k:'value',l:'Contract €',n:1,v:r=>num(r.value),fmt:eur}],
   def:()=>({status:statuses().find(x=>!x.closed)?.name||''})},
  tools:{t:'Tool log',one:'tool',c:'var(--amber)',sub:'Every company tool and where it is now. Record a move whenever a tool goes to a site, a person, the van, the store or for repair.',
-  f:[['name','Tool','text',1],['tag','Tool no. / serial','text'],['category','Category','select',0,TOOL_CATS],['where','Where is it now','select',1,TOOL_PLACES],['project','Project / site','project'],['person','With person','person'],['since','Since','date'],['value','Value €','money'],['notes','Notes','textarea']],
+  f:[['name','Tool','text',1],['tag','Tool no. / serial','text'],['category','Category','select',0,()=>LST('toolcat')],['where','Where is it now','select',1,TOOL_PLACES],['project','Project / site','project'],['person','With person','person'],['since','Since','date'],['value','Value €','money'],['notes','Notes','textarea']],
   cols:['tag','name','category',{k:'loc',l:'Where now',html:1,v:r=>locTag(r)},{k:'since',l:'Since',v:r=>fdate(r.since)},{k:'mb',l:'Moved by',v:r=>r.movedBy||r.updatedBy||''}],
   def:()=>({where:'In store',since:today()})},
  phases:{t:'Project stages',one:'stage',c:'var(--red)',sub:'',
@@ -103,8 +115,8 @@ const S={
   def:()=>({role:'Field worker',active:'Active'})}
 };
 const FULL=()=>acct?.role==='full';
-const tabs=()=>TABS.filter(t=>FULL()||!['txns','budget','reports'].includes(t[0]));
-const TABS=[['overview','Overview','var(--blue)'],['reports','Reports'],['projects','Projects'],['timeline','Project plan'],['schedule','Schedule'],['tasks','Tasks'],['txns','Bookkeeping'],['field','Field time'],['mgmt','Management time'],['logs','Site log'],['materials','Materials & tools'],['bookings','Subcontractors'],['tools','Tool log'],['budget','Budgets'],['suppliers','Suppliers'],['people','People']];
+const tabs=()=>TABS.filter(t=>FULL()||!['txns','budget','reports','settings'].includes(t[0]));
+const TABS=[['overview','Overview','var(--blue)'],['reports','Reports'],['projects','Projects'],['timeline','Project plan'],['schedule','Schedule'],['tasks','Tasks'],['txns','Bookkeeping'],['field','Field time'],['mgmt','Management time'],['logs','Site log'],['materials','Materials & tools'],['bookings','Subcontractors'],['tools','Tool log'],['budget','Budgets'],['suppliers','Suppliers'],['people','People'],['settings','Settings']];
 
 /* ---------- state ---------- */
 const D={settings:new Map(),plan:new Map()};for(const k in S)D[k]=new Map();
@@ -115,13 +127,13 @@ try{ui.pf=localStorage.getItem('gc_pf')||'';ui.group=!!localStorage.getItem('gc_
 
 /* ---------- cost maths ---------- */
 function costs(pid){
- const c={};BUDGET_CATS.forEach(x=>c[x]=0);let rev=0,exp=0,fh=0,mh=0,lab=0;
+ const bc=LST('budget');const c={};bc.forEach(x=>c[x]=0);let rev=0,exp=0,fh=0,mh=0,lab=0;
  for(const r of D.txns.values()){if(pid&&r.project!==pid)continue;
   if(r.kind==='Revenue'){rev+=num(r.net);continue}
-  exp+=num(r.net);const cat=BUDGET_CATS.includes(r.category)?r.category:(r.category==='Fuel'?'Transport':'Overheads');c[cat]+=num(r.net)}
+  exp+=num(r.net);const cat=bc.includes(r.category)?r.category:(r.category==='Fuel'&&bc.includes('Transport')?'Transport':bc.includes('Overheads')?'Overheads':'Other');c[cat]=(c[cat]||0)+num(r.net)}
  for(const r of D.field.values()){if(pid&&r.project!==pid)continue;const x=fieldHrs(r);fh+=x;lab+=x*rate(r.person)}
  for(const r of D.mgmt.values()){if(pid&&r.project!==pid)continue;const x=num(r.hours);mh+=x;lab+=x*rate(r.person)}
- c.Labour+=lab;let bud=0;const b={};BUDGET_CATS.forEach(x=>b[x]=0);
+ c.Labour=(c.Labour||0)+lab;let bud=0;const b={};bc.forEach(x=>b[x]=0);
  for(const r of D.budget.values()){if(pid&&r.project!==pid)continue;bud+=num(r.amount);b[r.category]=(b[r.category]||0)+num(r.amount)}
  const cost=exp+lab;return{c,b,rev,exp,lab,cost,bud,fh,mh,margin:rev-cost}}
 
@@ -145,6 +157,7 @@ function render(){renderNav();const v=view();document.body.classList.toggle('amb
  if(v==='reports'){$('main').innerHTML=reportsView();return}
  if(v==='schedule'){$('main').innerHTML=scheduleView();return}
  if(v==='timeline'){$('main').innerHTML=timelineView();return}
+ if(v==='settings'){$('main').innerHTML=settingsView();return}
  $('main').innerHTML=v==='overview'?overview():(v==='budget'?budgetView():'')+table(v);
  if(document.activeElement?.id==='q'){}
 }
@@ -217,7 +230,7 @@ function staffOverview(){const pid=ui.pf;const C=costs(pid);const t=today(),w=ad
 function budgetView(){const pid=ui.pf;const C=costs(pid);
  return `<h1>Budgets</h1><p class="sub">${pid?esc(pname(pid)):'All projects combined'}. Pick a project at the top to see one job. Actual labour comes from time sheets; other actuals come from bookkeeping expenses.</p>
  <div class="kpis"><div class="kpi"><b>${eur(C.bud)}</b><span>Budget</span></div><div class="kpi" style="--k:var(--red)"><b>${eur(C.cost)}</b><span>Actual cost</span></div><div class="kpi" style="--k:${C.bud-C.cost<0?'var(--red)':'var(--green)'}"><b>${eur(C.bud-C.cost)}</b><span>Remaining</span></div></div>
- <h2>By category</h2><div class="bars">${BUDGET_CATS.map(cat=>{const b=C.b[cat]||0,a=C.c[cat]||0;if(!b&&!a)return'';const pc=b?a/b*100:100;return `<div class="brow"><span>${cat}</span><div class="track"><div class="fill ${pc>100?'over':pc>85?'warn':''}" style="width:${Math.min(100,pc)}%"></div></div><span class="note">${eur(a)} of ${eur(b)}</span></div>`}).join('')||'<div class="empty">No budget or costs yet.</div>'}</div><h2>Budget lines</h2>`}
+ <h2>By category</h2><div class="bars">${[...new Set([...LST('budget'),...Object.keys(C.c),...Object.keys(C.b)])].map(cat=>{const b=C.b[cat]||0,a=C.c[cat]||0;if(!b&&!a)return'';const pc=b?a/b*100:100;return `<div class="brow"><span>${cat}</span><div class="track"><div class="fill ${pc>100?'over':pc>85?'warn':''}" style="width:${Math.min(100,pc)}%"></div></div><span class="note">${eur(a)} of ${eur(b)}</span></div>`}).join('')||'<div class="empty">No budget or costs yet.</div>'}</div><h2>Budget lines</h2>`}
 
 /* ---------- form ---------- */
 function input(k,f,v){const [key,l,type,req,opt]=f;const id='f_'+key;const r=req?' required':'';const lab=`${esc(l)}${req?' *':''}`;
@@ -229,7 +242,7 @@ function input(k,f,v){const [key,l,type,req,opt]=f;const id='f_'+key;const r=req
  else if(type==='person')el=`<select id="${id}"${r}><option value=""></option>${rows('people').filter(p=>(p.active!=='Inactive'&&(!opt||p.role===opt))||p._id===v).sort((a,b)=>String(a.name).localeCompare(b.name)).map(p=>`<option value="${esc(p._id)}" ${p._id===v?'selected':''}>${esc(p.name)}</option>`).join('')}</select>`;
  else if(type==='textarea')el=`<textarea id="${id}"${r}>${esc(v)}</textarea>`;
  else if(type==='supplierlist')el=`<input id="${id}" list="sl" value="${esc(v)}"${r}>`;
- else el=`<input id="${id}" type="${type==='money'||type==='number'?'number':type}" ${type==='money'?'step="0.01"':type==='number'?'step="any"':''} value="${esc(v)}"${r}${k==='phases'&&key==='name'?' list="stl" placeholder="Pick or type a stage"':''}>${k==='phases'&&key==='name'?`<datalist id="stl">${STAGES.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>`:''}`;
+ else el=`<input id="${id}" type="${type==='money'||type==='number'?'number':type}" ${type==='money'?'step="0.01"':type==='number'?'step="any"':''} value="${esc(v)}"${r}${k==='phases'&&key==='name'?' list="stl" placeholder="Pick or type a stage"':''}>${k==='phases'&&key==='name'?`<datalist id="stl">${LST('stage').map(x=>`<option value="${esc(x)}">`).join('')}</datalist>`:''}`;
  return type==='people'?`<div class="w plw"><span class="pll">${lab}</span>${el}</div>`:`<label class="${type==='textarea'?'w':''}">${lab}${el}${k==='projects'&&key==='status'&&FULL()?'<button type="button" class="lnk" id="mst2">Add or edit statuses…</button>':''}</label>`}
 function openForm(k,id,draft){const s=S[k];const r=draft||(id?D[k].get(id):{...s.def(),...(s.f.some(f=>f[2]==='project')&&ui.pf?{project:ui.pf}:{})})||{};
  ui.modal={k,id};document.body.classList.toggle('amber',s.c==='var(--amber)');document.documentElement.style.setProperty('--c',s.c);
@@ -384,7 +397,6 @@ const SCH=()=>{if(!ui.sch)ui.sch={from:monday(today()),days:6,mgmt:false};return
 const weekDays=()=>{const s=SCH();return Array.from({length:s.days},(_,i)=>addDays(s.from,i))};
 const dayLabel=d=>{const [y,m,dd]=d.split('-').map(Number);return new Date(y,m-1,dd).toLocaleDateString('en-MT',{weekday:'short',day:'numeric',month:'short'})};
 /* ---------- Project plan (timeline) ---------- */
-const STAGES=['Site set-up','Demolition / strip-out','Excavation','Structure','Masonry','Roofing','First fix (plumbing & electrical)','Plastering','Screeding','Tiling','Second fix','Joinery','Painting & finishes','Snagging','Handover'];
 const TL=()=>{if(!ui.tl){let span=6;try{span=num(localStorage.getItem('gc_tlspan'))||6}catch(x){}ui.tl={from:monthStart(today(),-1),span,done:false}}return ui.tl};
 const dnum=d=>Date.parse(d+'T00:00:00Z')/864e5;
 function timelineView(){const T=TL();const from=T.from,to=addDays(monthStart(from,T.span),-1);const a=dnum(from),len=dnum(to)-a+1;
@@ -635,7 +647,7 @@ $('main').addEventListener('click',e=>{const a=e.target.closest('[data-pf]');if(
  {const as=e.target.closest('[data-addstage]');if(as){const prev=rows('phases').filter(x=>x.project===as.dataset.addstage).sort((x,y)=>(y.end||y.start||'').localeCompare(x.end||x.start||''))[0];const p=D.projects.get(as.dataset.addstage)||{};return openForm('phases',null,{...S.phases.def(),project:as.dataset.addstage,start:prev?addDays(prev.end||prev.start,1):(p.start||today())})}}
  if(e.target.id==='addstage')return openForm('phases',null,{...S.phases.def(),project:ui.pf||'',start:today()});
  if(e.target.id==='addproj')return openForm('projects');
- {const T=TL();if(e.target.id==='tlprev'){T.from=monthStart(T.from,-Math.max(1,Math.floor(T.span/3)));return render()}if(e.target.id==='tlnext'){T.from=monthStart(T.from,Math.max(1,Math.floor(T.span/3)));return render()}if(e.target.id==='tlnow'){T.from=monthStart(today(),-1);return render()}}if(e.target.id==='tmove')return moveForm();if(e.target.id==='bulk')return bulkForm(view());if(e.target.id==='crew'){bulkForm('field');$('bday').value=today();return fillCrew()}if(e.target.id==='mst')return statusForm();if(e.target.id==='csv')return csv(view());
+ {const T=TL();if(e.target.id==='tlprev'){T.from=monthStart(T.from,-Math.max(1,Math.floor(T.span/3)));return render()}if(e.target.id==='tlnext'){T.from=monthStart(T.from,Math.max(1,Math.floor(T.span/3)));return render()}if(e.target.id==='tlnow'){T.from=monthStart(today(),-1);return render()}}if(e.target.id==='tmove')return moveForm();{const ls=e.target.closest('[data-lst]');if(ls)return listForm(ls.dataset.lst)}if(e.target.id==='setpw')return pwForm();if(e.target.id==='setcf')return cfForm();if(e.target.id==='setzb')return zForm();if(e.target.id==='bulk')return bulkForm(view());if(e.target.id==='crew'){bulkForm('field');$('bday').value=today();return fillCrew()}if(e.target.id==='mst')return statusForm();if(e.target.id==='csv')return csv(view());
  const tr=e.target.closest('tr[data-id]');if(tr)openForm(tr.dataset.k||view(),tr.dataset.id)});
 $('main').addEventListener('keydown',e=>{if(e.key==='Enter'){const tr=e.target.closest('tr[data-id]');if(tr)openForm(tr.dataset.k||view(),tr.dataset.id)}});
 $('card').addEventListener('submit',save);
@@ -697,6 +709,39 @@ function loginForm(msg){document.body.innerHTML=`<div class="login"><form class=
    acct={key,name,role:j.role};try{localStorage.setItem(ACCT_KEY,JSON.stringify(acct))}catch(x){}location.reload()}
   catch(x){$('lerr').textContent='Could not reach the server. Check your internet connection.'}})}
 let stDraft=null;
+/* ---------- Settings (full access only) ---------- */
+function settingsView(){const sts=statuses();
+ const used=(L,v)=>{const [col,f,flt]=L[3];return rows(col).filter(r=>(!flt||flt(r))&&r[f]===v).length};
+ return `<h1>Settings</h1><p class="sub">Lists, statuses, passwords and links to other apps. Only the full-access login sees this page.</p>
+ <h2>Lists and categories</h2><p class="note">Add, rename, reorder or remove the choices that appear in the drop-downs. Renaming a choice also updates the entries that already use it. Removing one keeps old entries as they are.</p>
+ <div class="scroll"><table><thead><tr><th>List</th><th>Choices</th><th></th></tr></thead><tbody>${LISTS.map(L=>{const it=LST(L[0]);return `<tr><td><b>${esc(L[1])}</b></td><td class="note">${esc(it.slice(0,6).join(', '))}${it.length>6?` and ${it.length-6} more`:''}</td><td><button class="btn" data-lst="${L[0]}">Edit</button></td></tr>`}).join('')}
+ <tr><td><b>Project statuses</b></td><td class="note">${esc(sts.map(x=>x.name).join(', '))}</td><td><button class="btn" id="mst">Edit</button></td></tr></tbody></table></div>
+ <h2>Passwords</h2><p class="note">The full-access password (you and accounts) and the staff password (everyone else).</p><div class="tools"><button class="btn" id="setpw">Change passwords</button></div>
+ <h2>Links to other apps</h2><p class="note">Send Bookkeeping expenses to your other systems.</p><div class="tools"><button class="btn" id="setcf">Cashflow app</button><button class="btn" id="setzb">Zoho Books</button></div>`}
+let lDraft=null;
+function listForm(id){const L=LISTS.find(x=>x[0]===id);lDraft={id,items:LST(id).map(n=>({name:n,was:n}))};ui.modal={k:'lst'};drawList();$('dlg').classList.add('open')}
+function drawList(){const L=LISTS.find(x=>x[0]===lDraft.id);const [col,f,flt]=L[3];const used=n=>n?rows(col).filter(r=>(!flt||flt(r))&&r[f]===n).length:0;
+ $('card').innerHTML=`<h3>${esc(L[1])}</h3><p class="note">Type to rename. Renaming updates the entries that use it. Removing a choice keeps old entries as they are.</p>
+ <div class="bars">${lDraft.items.map((x,i)=>`<div class="strow"><input data-li="${i}" value="${esc(x.name)}" aria-label="Choice ${i+1}"><span class="note">${used(x.was)?`used ${used(x.was)}×`:''}</span><button class="btn" type="button" data-lup="${i}" aria-label="Move up" ${i?'':'disabled'}>↑</button><button class="btn" type="button" data-lrm="${i}">Remove</button></div>`).join('')}</div>
+ <div class="acts"><button class="btn" type="button" id="ladd">+ Add a choice</button><button class="btn" type="button" id="lreset">Back to the original list</button></div><p class="err" id="lerr2"></p>
+ <div class="acts"><button class="btn p" type="button" id="lsave">Save</button><button class="btn" type="button" id="cancel">Cancel</button></div>`;
+ const c=$('card');
+ c.querySelectorAll('[data-li]').forEach(el=>el.addEventListener('input',()=>{lDraft.items[el.dataset.li].name=el.value}));
+ c.querySelectorAll('[data-lup]').forEach(b=>b.onclick=()=>{const i=+b.dataset.lup;[lDraft.items[i-1],lDraft.items[i]]=[lDraft.items[i],lDraft.items[i-1]];drawList()});
+ c.querySelectorAll('[data-lrm]').forEach(b=>b.onclick=()=>{lDraft.items.splice(+b.dataset.lrm,1);drawList()});
+ $('ladd').onclick=()=>{lDraft.items.push({name:''});drawList();const ins=c.querySelectorAll('[data-li]');ins[ins.length-1].focus()};
+ $('lreset').onclick=()=>{lDraft.items=L[2].map(n=>({name:n,was:LST(lDraft.id).includes(n)?n:undefined}));drawList()};
+ $('lsave').onclick=saveList}
+async function saveList(){const L=LISTS.find(x=>x[0]===lDraft.id);const [col,f,flt]=L[3];
+ const items=lDraft.items.map(x=>({...x,name:x.name.trim()})).filter(x=>x.name);const names=items.map(x=>x.name.toLowerCase());
+ if(!items.length){$('lerr2').textContent='Keep at least one choice.';return}
+ if(new Set(names).size!==names.length){$('lerr2').textContent='Two choices have the same name.';return}
+ const b=$('lsave');b.disabled=true;
+ try{const ren=items.filter(x=>x.was&&x.was!==x.name);let n=0;
+  for(const x of ren)for(const r of rows(col).filter(r=>(!flt||flt(r))&&r[f]===x.was)){const {_id,...rec}=r;const d={...rec,[f]:x.name,updated:new Date().toISOString(),updatedBy:acct.name};b.textContent=`Updating entries ${++n}…`;await api({col,id:_id,data:d});D[col].set(_id,d)}
+  const cur=D.settings.get('lists')||{};const doc={items:{...(cur.items||{}),[lDraft.id]:items.map(x=>x.name)},updated:new Date().toISOString(),updatedBy:acct.name};
+  await api({col:'settings',id:'lists',data:doc});D.settings.set('lists',doc);cache();toast((n?`Saved. ${n} entr${n===1?'y':'ies'} updated`:'Saved')+(lDraft.id==='cost'&&(ren.length||items.some(x=>!x.was))?'. Check the Zoho Books account for new or renamed categories.':''));closeForm()}
+ catch(e){b.disabled=false;b.textContent='Save';$('lerr2').textContent='Could not save. Try again.'}}
 function statusForm(){stDraft=statuses().map(x=>({...x,was:x.name}));ui.modal={k:'st'};drawStatus();$('dlg').classList.add('open')}
 function drawStatus(){const used=n=>rows('projects').filter(p=>p.status===n).length;
  $('card').innerHTML=`<h3>Project statuses</h3><p class="note">Add, rename, reorder or remove statuses. “Closed” statuses drop off the overview and the project pickers. Renaming updates every project that uses it.</p>
@@ -749,12 +794,12 @@ async function zForm(){ui.modal={k:'zb'};$('card').innerHTML='<h3>Zoho Books lin
  const EXP=['expense','cost_of_goods_sold','other_expense'],PAY=['bank','cash','credit_card'];
  const exp=s.accounts.filter(a=>EXP.includes(a.type)),pay=s.accounts.filter(a=>PAY.includes(a.type));
  const opts=(list,cur)=>'<option value="">Choose…</option>'+(list.length?list:s.accounts).map(a=>`<option value="${esc(a.id)}"${a.id===cur?' selected':''}>${esc(a.name)}</option>`).join('');
- const missing=COST_CATS.filter(c=>!s.map[c]).length+(s.paidThrough?0:1);
+ const missing=LST('cost').filter(c=>!s.map[c]).length+(s.paidThrough?0:1);
  $('card').innerHTML=`<h3>Zoho Books link</h3><p class="note"><b>Connected to ${esc(s.orgName||'Zoho Books')}.</b> Paid expenses go in as an Expense, unpaid ones as a Bill from the supplier, with the invoice or receipt number as the reference. Revenue is not sent. ${missing?'<b>Choose the accounts below first:</b> an expense is only sent once its category has an account.':''}</p>
-  <div class="grid"><label class="w">Paid from (bank or cash account)<select id="zpay">${opts(pay,s.paidThrough)}</select></label>${COST_CATS.map((c,i)=>`<label>${esc(c)}<select data-zc="${i}">${opts(exp,s.map[c]||'')}</select></label>`).join('')}</div>
+  <div class="grid"><label class="w">Paid from (bank or cash account)<select id="zpay">${opts(pay,s.paidThrough)}</select></label>${LST('cost').map((c,i)=>`<label>${esc(c)}<select data-zc="${i}">${opts(exp,s.map[c]||'')}</select></label>`).join('')}</div>
   <p class="note">VAT is matched to a Zoho tax by its rate (${s.taxes.filter(t=>t.pct>0).map(t=>esc(t.pct+'%')).join(', ')||'none set up in Zoho Books'}). If no rate matches, the full amount is sent with a note for the accountant.</p>
   <p class="err" id="zerr"></p><div class="acts"><button class="btn p" type="button" id="zsave">Save accounts</button><button class="btn" type="button" id="zall">Send unsent expenses</button><button class="btn sp" type="button" id="zoff">Disconnect</button><button class="btn" type="button" id="cancel">Close</button></div>`;$('card').classList.add('wide');
- $('zsave').onclick=async()=>{const map={};document.querySelectorAll('[data-zc]').forEach(el=>{if(el.value)map[COST_CATS[+el.dataset.zc]]=el.value});
+ $('zsave').onclick=async()=>{const map={};document.querySelectorAll('[data-zc]').forEach(el=>{if(el.value)map[LST('cost')[+el.dataset.zc]]=el.value});
   try{await zApi({action:'map',map,paidThrough:$('zpay').value});toast('Zoho Books accounts saved');zForm()}catch(x){$('zerr').textContent='Could not save. Try again.'}};
  $('zall').onclick=async()=>{const b=$('zall');b.disabled=true;$('zerr').textContent='';let n=0,last=null;
   try{do{last=await zApi({action:'backfill'});n+=last.sent}while(last.left>0&&last.sent>0);const p=last.problems||[];
@@ -779,7 +824,7 @@ async function cfForm(){ui.modal={k:'cf'};let linked=null;try{linked=(await api(
 function signOut(){if(!confirm('Sign out on this device?'))return;try{localStorage.removeItem(ACCT_KEY);localStorage.removeItem(CACHE_KEY)}catch(e){}location.reload()}
 
 if(!acct?.key){login()}else{
- $('who').textContent=acct.name+(FULL()?' · full access':'');if(FULL()){const b=$('pwb');b.hidden=false;b.onclick=pwForm;const c=$('cfb');c.hidden=false;c.onclick=cfForm;const z=$('zbb');z.hidden=false;z.onclick=zForm}$('out').addEventListener('click',signOut);
+ $('who').textContent=acct.name+(FULL()?' · full access':'');$('out').addEventListener('click',signOut);
  fromCache();render();pull();
  setInterval(()=>{if(document.visibilityState==='visible')pull()},30000);
  addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pull()});
