@@ -269,6 +269,10 @@ export default async function handler(req, res) {
       }
       const json = JSON.stringify(rec);
       if (json.length > MAX_RECORD) return res.status(413).json({ error: 'Too large' });
+      // Revenue is never sent on. Only tell Cashflow to drop an entry when this
+      // record used to be an expense (it was changed to Revenue).
+      const wasExpense = col === 'txns' && rec.kind !== 'Expense'
+        ? (parse(await kv.hget(key(col), id)) || {}).kind === 'Expense' : false;
       await kv.hset(key(col), { [id]: json });
       await kv.hset(VER, { [col]: stamp() });
       let cashflow, zb;
@@ -277,7 +281,7 @@ export default async function handler(req, res) {
         const pid = cfg && (cfg.cashflow || cfg.zoho) && rec.kind === 'Expense' && recId(rec.project);
         const p = pid ? parse(await kv.hget(key('projects'), pid)) : null;
         [cashflow, zb] = await Promise.all([
-          cfg && cfg.cashflow ? cfSend([cfEntry(id, rec, p ? { [rec.project]: p } : null)]) : 'off',
+          cfg && cfg.cashflow && (rec.kind === 'Expense' || wasExpense) ? cfSend([cfEntry(id, rec, p ? { [rec.project]: p } : null)]) : 'off',
           zoho.send(id, rec, p),
         ]);
       }
