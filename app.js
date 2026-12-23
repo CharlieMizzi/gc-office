@@ -332,7 +332,7 @@ const optList=f=>{const [,, type,, opt]=f;
 function bulkForm(k){const d=S[k].def();bulk={k,rows:Array.from({length:10},()=>({...d,...(ui.pf&&S[k].f.some(f=>f[2]==='project')?{project:ui.pf}:{})}))};
  ui.modal={k,bulk:1};$('card').classList.add('wide');drawBulk();$('dlg').classList.add('open')}
 function cellHtml(f,v,r,c){if(f[2]==='check')return `<input type="checkbox" data-r="${r}" data-c="${c}" aria-label="${esc(f[1])} row ${r+1}" ${v===true||v==='true'?'checked':''}>`;if(f[2]==='people')v=ids(v)[0]||'';const [key,l,type]=f;const a=`data-r="${r}" data-c="${c}" aria-label="${esc(l)} row ${r+1}"`;const ol=optList(f);
- if(ol)return `<select ${a}><option value=""></option>${ol.map(([val,t])=>`<option value="${esc(val)}" ${val===v?'selected':''}>${esc(t)}</option>`).join('')}</select>`;
+ if(ol)return `<select ${a}><option value="">${type==='project'&&bulk?.k==='txns'?'Internal expense (no project)':''}</option>${ol.map(([val,t])=>`<option value="${esc(val)}" ${val===v?'selected':''}>${esc(t)}</option>`).join('')}</select>`;
  const t=type==='money'||type==='number'?'number':type==='date'||type==='time'?type:'text';
  return `<input ${a} type="${t}" ${type==='money'?'step="0.01"':type==='number'?'step="any"':''} ${type==='supplierlist'?'list="sl"':''} value="${esc(v)}">`}
 function fillCrew(){const d=$('bday').value;if(!d)return;bulk.day=d;
@@ -465,7 +465,7 @@ async function importFile(file){const k=view();const fs=bulkFields(k);
   const hasHead=map.some(m=>m>=0);const body=hasHead?grid.slice(1):grid;const cols=hasHead?map:grid[0].map((_,i)=>i<fs.length?i:-1);
   const d=S[k].def();const miss=[];
   bulk={k,rows:body.map(()=>({...d}))};
-  body.forEach((line,r)=>cols.forEach((c,j)=>{if(c<0)return;const f=fs[c];const raw=String(line[j]??'').trim();const v=toVal(f,raw);if(raw&&!v)miss.push([r,c]);bulk.rows[r][f[0]]=v}));
+  body.forEach((line,r)=>cols.forEach((c,j)=>{if(c<0)return;const f=fs[c];const raw=String(line[j]??'').trim();const v=toVal(f,raw);if(raw&&!v&&!(f[2]==='project'&&/^(internal|none|no project|-)/i.test(raw)))miss.push([r,c]);bulk.rows[r][f[0]]=v}));
   ui.modal={k,bulk:1};$('card').classList.add('wide');drawBulk();$('dlg').classList.add('open');
   miss.forEach(([r,c])=>$('card').querySelector(`[data-r="${r}"][data-c="${c}"]`)?.closest('td').classList.add('miss'));
   const skipped=hasHead?grid[0].filter((_,i)=>map[i]<0&&String(grid[0][i]).trim()).map(String):[];
