@@ -46,6 +46,16 @@ two people saving different records at once never overwrite each other. The app 
 To lock someone out, change the passwords from the **Passwords** button; everyone signs in again
 with the new ones. The API is one serverless function, `api/office.js`.
 
+## Cashflow link
+
+The full login has a **Cashflow** button. Paste the connector link from the Cashflow app
+(Settings → Claude connector → Copy link) once. After that every expense saved in Bookkeeping is
+sent to the Cashflow app by itself: paid ones as money out, unpaid or part-paid ones as payables
+due on their date (gross, net + VAT). Editing or deleting the expense here updates it there.
+Revenue is not sent; it is entered in Cashflow by hand. The Office app is the master for these
+expenses, so change them here, not in Cashflow. **Send all expenses** pushes everything again
+(safe to repeat, nothing is duplicated). The link is stored on the server only.
+
 ## Deploy it (one time, about 10 minutes, free)
 
 1. **Vercel:** https://vercel.com → **Add New… → Project** → import this `gc-office` repository → **Deploy**

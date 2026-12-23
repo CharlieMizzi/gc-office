@@ -21,6 +21,14 @@
 //   POST { col, id, delete: true }   -> removes one record
 // Records are stored one per field, so two people saving different records
 // at the same time never overwrite each other.
+//
+// Cashflow link (full login only). Expenses saved in Bookkeeping are sent on to
+// the Cashflow app, so they are typed once. Revenue is not sent.
+//   POST { cashflowLink: '<Cashflow connector address>' } -> connects ('' disconnects)
+//   POST { cashflowStatus: true }                         -> { linked }
+//   POST { cashflowResync: true }                         -> sends every expense again
+// The address holds the Cashflow account id, so it is kept in office:config
+// (never sent to any browser) and is not part of the settings list.
 import { timingSafeEqual, createHash, scryptSync, randomBytes } from 'node:crypto';
 import { Redis } from '@upstash/redis';
 
@@ -88,6 +96,53 @@ async function roleOf(req) {
   }
   return null;
 }
+// ---- Cashflow link ----
+const CF_CATS = { Labour: 'Wages', Subcontract: 'Subcontractors', Transport: 'Vehicles', Fuel: 'Vehicles', 'Permits & fees': 'Overheads' };
+const num = (v) => Number(v) || 0;
+// One Bookkeeping record as the Cashflow app expects it. Anything that is not
+// an expense is sent as a removal, so changing a record to Revenue takes it out.
+function cfEntry(id, rec, projects) {
+  if (!rec || rec.kind !== 'Expense') return { id, deleted: true };
+  const p = projects && rec.project ? projects[rec.project] : null;
+  const name = [p && (p.code || p.name), rec.party, rec.desc].map((v) => String(v || '').trim()).filter(Boolean).join(' · ') || rec.category || 'Expense';
+  return {
+    id,
+    date: rec.date,
+    amount: Math.round((num(rec.net) + num(rec.vat)) * 100) / 100,
+    name,
+    category: CF_CATS[rec.category] || rec.category || 'Expenses',
+    paid: !(rec.status === 'Unpaid' || rec.status === 'Part paid'),
+  };
+}
+function cfParse(address) {
+  let u;
+  try { u = new URL(String(address).trim()); } catch { return null; }
+  const m = u.pathname.match(/[a-f0-9]{64}/);
+  if (u.protocol !== 'https:' || !m) return null;
+  return { url: u.origin + '/api/cashflow-account', acct: m[0] };
+}
+async function cfCall(link, init) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 6000);
+  try {
+    return await fetch(link.url, { ...init, signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'X-Account': link.acct } });
+  } finally { clearTimeout(t); }
+}
+// Returns 'off' (not connected), 'sent' or 'failed'. Never throws: a Cashflow
+// problem must not stop the record being saved here.
+async function cfSend(entries) {
+  try {
+    const cfg = await loadCfg();
+    if (!cfg || !cfg.cashflow) return 'off';
+    const r = await cfCall(cfg.cashflow, { method: 'POST', body: JSON.stringify({ office: entries }) });
+    return r.ok ? 'sent' : 'failed';
+  } catch (err) {
+    console.error('cashflow send failed', err && err.name);
+    return 'failed';
+  }
+}
+const parseAll = (hash) => Object.fromEntries(Object.entries(hash || {}).map(([id, v]) => [id, parse(v)]).filter(([, r]) => r));
+
 const parse = (v) => { try { const r = typeof v === 'string' ? JSON.parse(v) : v; return r && typeof r === 'object' ? r : null; } catch { return null; } };
 function strip(col, rec) {
   const out = { ...rec };
@@ -137,8 +192,35 @@ export default async function handler(req, res) {
         if (process.env.OFFICE_FULL_PASSWORD) return res.status(409).json({ error: 'Passwords are set in Vercel' });
         const p = body.passwords;
         if (!goodPw(p.full) || !goodPw(p.staff) || p.full === p.staff) return res.status(400).json({ error: 'Two different passwords of 8+ characters' });
-        await saveCfg({ full: sealed(p.full), staff: sealed(p.staff), at: Date.now() });
+        const keep = (await loadCfg(true)) || {};
+        await saveCfg({ ...keep, full: sealed(p.full), staff: sealed(p.staff), at: Date.now() });
         return res.status(200).json({ ok: true });
+      }
+      if (body.cashflowLink !== undefined || body.cashflowStatus || body.cashflowResync) {
+        if (role !== 'full') return res.status(403).json({ error: 'Full access only' });
+        const cfg = (await loadCfg(true)) || {};
+        if (body.cashflowStatus) return res.status(200).json({ linked: !!cfg.cashflow });
+        if (body.cashflowLink !== undefined) {
+          if (!String(body.cashflowLink).trim()) {
+            delete cfg.cashflow;
+            await saveCfg(cfg);
+            return res.status(200).json({ linked: false });
+          }
+          const link = cfParse(body.cashflowLink);
+          if (!link) return res.status(400).json({ error: 'Not a Cashflow address' });
+          let ok = false;
+          try { const r = await cfCall(link, { method: 'GET' }); ok = r.ok && !!(await r.json()).data; } catch { ok = false; }
+          if (!ok) return res.status(422).json({ error: 'Cashflow did not answer for that address' });
+          cfg.cashflow = link;
+          await saveCfg(cfg);
+          return res.status(200).json({ linked: true });
+        }
+        if (!cfg.cashflow) return res.status(409).json({ error: 'Not connected' });
+        const [txns, projects] = await Promise.all([kv.hgetall(key('txns')), kv.hgetall(key('projects'))]);
+        const pr = parseAll(projects);
+        const entries = Object.entries(parseAll(txns)).filter(([, r]) => r.kind === 'Expense').map(([id, r]) => cfEntry(id, r, pr));
+        const sent = entries.length ? await cfSend(entries) : 'sent';
+        return res.status(sent === 'sent' ? 200 : 502).json({ cashflow: sent, count: entries.length });
       }
       const col = OFFICE_COLS.includes(body.col) ? body.col : null;
       const id = recId(body.id);
@@ -147,7 +229,8 @@ export default async function handler(req, res) {
       if (body.delete) {
         await kv.hdel(key(col), id);
         await kv.hset(VER, { [col]: stamp() });
-        return res.status(200).json({ ok: true });
+        const cashflow = col === 'txns' ? await cfSend([{ id, deleted: true }]) : undefined;
+        return res.status(200).json({ ok: true, cashflow });
       }
       const data = body.data;
       if (!data || typeof data !== 'object' || Array.isArray(data)) return res.status(400).json({ error: 'Missing data' });
@@ -162,7 +245,17 @@ export default async function handler(req, res) {
       if (json.length > MAX_RECORD) return res.status(413).json({ error: 'Too large' });
       await kv.hset(key(col), { [id]: json });
       await kv.hset(VER, { [col]: stamp() });
-      return res.status(200).json({ ok: true, at: Date.now() });
+      let cashflow;
+      if (col === 'txns') {
+        const cfg = await loadCfg();
+        if (!cfg || !cfg.cashflow) cashflow = 'off';
+        else {
+          const pid = rec.kind === 'Expense' && recId(rec.project);
+          const p = pid ? parse(await kv.hget(key('projects'), pid)) : null;
+          cashflow = await cfSend([cfEntry(id, rec, p ? { [rec.project]: p } : null)]);
+        }
+      }
+      return res.status(200).json({ ok: true, at: Date.now(), cashflow });
     }
 
     res.setHeader('Allow', 'GET, POST, PUT, OPTIONS');
