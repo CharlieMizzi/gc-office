@@ -27,10 +27,15 @@
 //   POST { cashflowLink: '<Cashflow connector address>' } -> connects ('' disconnects)
 //   POST { cashflowStatus: true }                         -> { linked }
 //   POST { cashflowResync: true }                         -> sends every expense again
+//
+// Zoho Books link (full login only), see _zoho.js. Expenses also go to Zoho
+// Books: paid as an Expense, unpaid as a Bill. Revenue is not sent.
+//   POST { zoho: { action: 'status' | 'connect' | 'org' | 'map' | 'backfill' | 'disconnect', ... } }
 // The address holds the Cashflow account id, so it is kept in office:config
 // (never sent to any browser) and is not part of the settings list.
 import { timingSafeEqual, createHash, scryptSync, randomBytes } from 'node:crypto';
 import { Redis } from '@upstash/redis';
+import { makeZoho, ZohoError } from './_zoho.js';
 
 // Find the Redis REST URL/token however the database was connected
 // (Vercel KV uses KV_REST_API_*, Upstash uses UPSTASH_REDIS_REST_*).
@@ -141,6 +146,7 @@ async function cfSend(entries) {
     return 'failed';
   }
 }
+const zoho = makeZoho({ kv, loadCfg: (fresh) => loadCfg(fresh), saveCfg: (cfg) => saveCfg(cfg) });
 const parseAll = (hash) => Object.fromEntries(Object.entries(hash || {}).map(([id, v]) => [id, parse(v)]).filter(([, r]) => r));
 
 const parse = (v) => { try { const r = typeof v === 'string' ? JSON.parse(v) : v; return r && typeof r === 'object' ? r : null; } catch { return null; } };
@@ -196,6 +202,25 @@ export default async function handler(req, res) {
         await saveCfg({ ...keep, full: sealed(p.full), staff: sealed(p.staff), at: Date.now() });
         return res.status(200).json({ ok: true });
       }
+      if (body.zoho) {
+        if (role !== 'full') return res.status(403).json({ error: 'Full access only' });
+        const a = body.zoho;
+        try {
+          if (a.action === 'status') return res.status(200).json(await zoho.status());
+          if (a.action === 'connect') return res.status(200).json(await zoho.connect(a));
+          if (a.action === 'org') return res.status(200).json(await zoho.setOrg(a.org));
+          if (a.action === 'map') return res.status(200).json(await zoho.setMap(a));
+          if (a.action === 'disconnect') return res.status(200).json(await zoho.disconnect());
+          if (a.action === 'backfill') {
+            const [txns, projects] = await Promise.all([kv.hgetall(key('txns')), kv.hgetall(key('projects'))]);
+            return res.status(200).json(await zoho.backfill(parseAll(txns), parseAll(projects)));
+          }
+          return res.status(400).json({ error: 'Unknown action' });
+        } catch (err) {
+          if (!(err instanceof ZohoError)) { console.error('zoho setup', err && err.name); return res.status(502).json({ error: 'Could not reach Zoho Books' }); }
+          return res.status(err.zoho === 'input' ? 400 : err.zoho === 'auth' ? 422 : 502).json({ error: String(err.message).slice(0, 200) });
+        }
+      }
       if (body.cashflowLink !== undefined || body.cashflowStatus || body.cashflowResync) {
         if (role !== 'full') return res.status(403).json({ error: 'Full access only' });
         const cfg = (await loadCfg(true)) || {};
@@ -229,8 +254,9 @@ export default async function handler(req, res) {
       if (body.delete) {
         await kv.hdel(key(col), id);
         await kv.hset(VER, { [col]: stamp() });
-        const cashflow = col === 'txns' ? await cfSend([{ id, deleted: true }]) : undefined;
-        return res.status(200).json({ ok: true, cashflow });
+        if (col !== 'txns') return res.status(200).json({ ok: true });
+        const [cashflow, zb] = await Promise.all([cfSend([{ id, deleted: true }]), zoho.drop(id)]);
+        return res.status(200).json({ ok: true, cashflow, zoho: zb });
       }
       const data = body.data;
       if (!data || typeof data !== 'object' || Array.isArray(data)) return res.status(400).json({ error: 'Missing data' });
@@ -245,17 +271,17 @@ export default async function handler(req, res) {
       if (json.length > MAX_RECORD) return res.status(413).json({ error: 'Too large' });
       await kv.hset(key(col), { [id]: json });
       await kv.hset(VER, { [col]: stamp() });
-      let cashflow;
+      let cashflow, zb;
       if (col === 'txns') {
         const cfg = await loadCfg();
-        if (!cfg || !cfg.cashflow) cashflow = 'off';
-        else {
-          const pid = rec.kind === 'Expense' && recId(rec.project);
-          const p = pid ? parse(await kv.hget(key('projects'), pid)) : null;
-          cashflow = await cfSend([cfEntry(id, rec, p ? { [rec.project]: p } : null)]);
-        }
+        const pid = cfg && (cfg.cashflow || cfg.zoho) && rec.kind === 'Expense' && recId(rec.project);
+        const p = pid ? parse(await kv.hget(key('projects'), pid)) : null;
+        [cashflow, zb] = await Promise.all([
+          cfg && cfg.cashflow ? cfSend([cfEntry(id, rec, p ? { [rec.project]: p } : null)]) : 'off',
+          zoho.send(id, rec, p),
+        ]);
       }
-      return res.status(200).json({ ok: true, at: Date.now(), cashflow });
+      return res.status(200).json({ ok: true, at: Date.now(), cashflow, zoho: zb });
     }
 
     res.setHeader('Allow', 'GET, POST, PUT, OPTIONS');

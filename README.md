@@ -56,6 +56,23 @@ Revenue is not sent; it is entered in Cashflow by hand. The Office app is the ma
 expenses, so change them here, not in Cashflow. **Send all expenses** pushes everything again
 (safe to repeat, nothing is duplicated). The link is stored on the server only.
 
+## Zoho Books link
+
+The full login has a **Zoho Books** button. Connect once with a Zoho **Self Client** (the screen
+lists the steps and the scope to paste), then choose which Zoho Books account each Bookkeeping
+category posts to and which bank or cash account expenses are paid from. After that:
+
+- a **Paid** expense is created in Zoho Books as an Expense;
+- an **Unpaid** or **Part paid** one as a Bill from the supplier (so it needs a supplier name);
+- marking that expense Paid later records a payment against the Bill;
+- the invoice / receipt no. becomes the reference (or bill number), for the accountant to match;
+- VAT is matched to a Zoho tax by its rate; if none matches, the gross amount is sent with a note;
+- editing or deleting the expense here updates or deletes the Zoho Books entry this link made. If
+  Zoho Books refuses (a locked period, a paid bill), the app says so and the entry is fixed there.
+
+Revenue is not sent. An expense whose category has no account chosen is not sent until one is;
+**Send unsent expenses** catches up. The client secret and token are stored on the server only.
+
 ## Deploy it (one time, about 10 minutes, free)
 
 1. **Vercel:** https://vercel.com → **Add New… → Project** → import this `gc-office` repository → **Deploy**

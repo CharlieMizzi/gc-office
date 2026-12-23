@@ -298,10 +298,10 @@ async function save(e){e.preventDefault();if(ui.modal?.bulk||!S[ui.modal?.k])ret
  const old=id?D[k].get(id):null;const doc={...o,created:old?.created||now,createdBy:old?.createdBy||acct.name,updated:now,updatedBy:acct.name};
  if(k==='tools'){if(moved(old,doc)){doc.movedBy=acct.name;if(old&&doc.since===old.since)doc.since=today()}else if(old){doc.movedBy=old.movedBy||''}}
  const rid=id||newId();const btn=$('frm').querySelector('[type=submit]');btn.disabled=true;
- try{const sv=await api({col:k,id:rid,data:doc});D[k].set(rid,doc);if(k==='tools'&&moved(old,doc))await logMove(rid,old,doc).catch(()=>{});cache();toast(sv?.cashflow==='failed'?'Saved here, but it did not reach Cashflow. Use Cashflow → Send all expenses.':sv?.cashflow==='sent'&&doc.kind==='Expense'?(id?'Saved and sent to Cashflow':'Added and sent to Cashflow'):id?'Saved':'Added');ui.modal=null;$('dlg').classList.remove('open');render()}
+ try{const sv=await api({col:k,id:rid,data:doc});D[k].set(rid,doc);if(k==='tools'&&moved(old,doc))await logMove(rid,old,doc).catch(()=>{});cache();toast(linkMsg(sv,doc,id));ui.modal=null;$('dlg').classList.remove('open');render()}
  catch(err){btn.disabled=false;fail(err)}}
 async function del(){const b=$('del');if(b.dataset.c!=='1'){b.dataset.c='1';b.textContent='Tap again to delete';b.classList.add('d');return}
- const {k,id}=ui.modal;try{await api({col:k,id,delete:true});D[k].delete(id);cache();toast('Deleted');closeForm()}catch(err){fail(err)}}
+ const {k,id}=ui.modal;try{const dr=await api({col:k,id,delete:true});D[k].delete(id);cache();toast(dr?.zoho?.state==='failed'?'Deleted here, but Zoho Books kept its copy'+(dr.zoho.why?': '+dr.zoho.why:'')+'. Remove it there.':'Deleted');closeForm()}catch(err){fail(err)}}
 function fail(err){toast(err?.status===413?'That record is too large to save.':err?.status===401?'Sign-in was rejected. Sign out and in again.':'Not saved: check your internet connection and try again.')}
 
 /* ---------- bulk entry grid ---------- */
@@ -724,6 +724,43 @@ function pwForm(){ui.modal={k:'pw'};$('card').innerHTML=`<h3>Change passwords</h
   if(full.length<8||staff.length<8||full===staff){$('perr').textContent='Two different passwords of at least 8 characters.';return}
   try{await api({passwords:{full,staff}});acct.key=full;try{localStorage.setItem(ACCT_KEY,JSON.stringify(acct))}catch(x){}toast('Passwords changed');closeForm()}
   catch(x){$('perr').textContent=x.status===409?'These passwords are set in Vercel, so change them there.':'Could not change them. Try again.'}})}
+/* What to tell the person after a save, given what happened to the Cashflow and Zoho Books copies. */
+function linkMsg(sv,doc,id){const base=id?'Saved':'Added';if(doc?.kind!=='Expense')return base;const z=sv?.zoho?.state,bad=[];
+ if(sv?.cashflow==='failed')bad.push('it did not reach Cashflow (use Cashflow → Send all expenses)');
+ if(z==='failed')bad.push('Zoho Books refused it'+(sv.zoho.why?': '+sv.zoho.why:''));
+ if(z==='setup')bad.push('it was not sent to Zoho Books: choose an account for '+sv.zoho.why+' under Zoho Books');
+ if(z==='supplier')bad.push('it was not sent to Zoho Books: an unpaid expense needs a supplier');
+ if(bad.length)return base+' here, but '+bad.join('; and ')+'.';
+ const to=[sv?.cashflow==='sent'&&'Cashflow',z==='sent'&&'Zoho Books'].filter(Boolean);return to.length?base+' and sent to '+to.join(' and '):base}
+/* Zoho Books link: expenses also go to Zoho Books (paid = Expense, unpaid = Bill). Revenue is not sent. */
+const zApi=o=>api({zoho:o});
+async function zForm(){ui.modal={k:'zb'};$('card').innerHTML='<h3>Zoho Books link</h3><p class="note">Checking…</p><div class="acts"><button class="btn" type="button" id="cancel">Close</button></div>';$('dlg').classList.add('open');
+ let s;try{s=await zApi({action:'status'})}catch(x){$('card').innerHTML=`<h3>Zoho Books link</h3><p class="err">${x.status===422?'Zoho Books no longer accepts the saved sign-in. Disconnect and connect again.':'Could not check the link. Check your internet connection and try again.'}</p><div class="acts">${x.status===422?'<button class="btn sp" type="button" id="zoff">Disconnect</button>':''}<button class="btn" type="button" id="cancel">Close</button></div>`;zOff();return}
+ if(ui.modal?.k!=='zb')return;
+ if(!s.linked){$('card').innerHTML=`<h3>Zoho Books link</h3><p class="note"><b>Not connected.</b> Do this once, signed in to Zoho as the owner of the books:</p>
+  <ol class="note"><li>Open <b>api-console.zoho.eu</b> (or .com if your Zoho is not in Europe), choose <b>Self Client</b> and create it.</li><li>Copy the <b>Client ID</b> and <b>Client Secret</b> into the boxes below.</li><li>On <b>Generate Code</b>, paste the scope below, set the time to 10 minutes, press Create, and copy the code into the last box.</li></ol>
+  <form id="zf" novalidate><div class="grid"><label class="w">Scope to paste into Zoho<input id="zsc" readonly value="${esc(s.scope)}" onclick="this.select()"></label><label>Zoho region<select id="zdc"><option value="eu">Europe (.eu)</option><option value="com">United States (.com)</option><option value="in">India (.in)</option><option value="com.au">Australia (.com.au)</option></select></label><label>Client ID<input id="zid" autocomplete="off"></label><label>Client Secret<input id="zse" type="password" autocomplete="off"></label><label>Code<input id="zco" type="password" autocomplete="off"></label></div>
+  <p class="err" id="zerr"></p><div class="acts"><button class="btn p" type="submit">Connect</button><button class="btn" type="button" id="cancel">Close</button></div></form>`;
+  $('zf').addEventListener('submit',async e=>{e.preventDefault();e.stopPropagation();const o={action:'connect',dc:$('zdc').value,clientId:$('zid').value.trim(),clientSecret:$('zse').value.trim(),code:$('zco').value.trim()};
+   if(!o.clientId||!o.clientSecret||!o.code){$('zerr').textContent='Fill in all three boxes.';return}const b=e.target.querySelector('[type=submit]');b.disabled=true;
+   try{await zApi(o);toast('Zoho Books connected');zForm()}catch(x){b.disabled=false;$('zerr').textContent=x.status===422?'Zoho did not accept those details. The code works once and runs out after a few minutes: generate a new one and try again. Check the region too.':'Could not connect. Try again.'}});return}
+ if(s.orgs){$('card').innerHTML=`<h3>Zoho Books link</h3><p class="note">Which set of books should expenses go to?</p><div class="grid"><label class="w">Organisation<select id="zorg">${s.orgs.map(o=>`<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('')}</select></label></div><p class="err" id="zerr"></p><div class="acts"><button class="btn p" type="button" id="zorgb">Use this one</button><button class="btn sp" type="button" id="zoff">Disconnect</button><button class="btn" type="button" id="cancel">Close</button></div>`;
+  $('zorgb').onclick=async()=>{try{await zApi({action:'org',org:$('zorg').value});zForm()}catch(x){$('zerr').textContent='Could not save. Try again.'}};zOff();return}
+ const EXP=['expense','cost_of_goods_sold','other_expense'],PAY=['bank','cash','credit_card'];
+ const exp=s.accounts.filter(a=>EXP.includes(a.type)),pay=s.accounts.filter(a=>PAY.includes(a.type));
+ const opts=(list,cur)=>'<option value="">Choose…</option>'+(list.length?list:s.accounts).map(a=>`<option value="${esc(a.id)}"${a.id===cur?' selected':''}>${esc(a.name)}</option>`).join('');
+ const missing=COST_CATS.filter(c=>!s.map[c]).length+(s.paidThrough?0:1);
+ $('card').innerHTML=`<h3>Zoho Books link</h3><p class="note"><b>Connected to ${esc(s.orgName||'Zoho Books')}.</b> Paid expenses go in as an Expense, unpaid ones as a Bill from the supplier, with the invoice or receipt number as the reference. Revenue is not sent. ${missing?'<b>Choose the accounts below first:</b> an expense is only sent once its category has an account.':''}</p>
+  <div class="grid"><label class="w">Paid from (bank or cash account)<select id="zpay">${opts(pay,s.paidThrough)}</select></label>${COST_CATS.map((c,i)=>`<label>${esc(c)}<select data-zc="${i}">${opts(exp,s.map[c]||'')}</select></label>`).join('')}</div>
+  <p class="note">VAT is matched to a Zoho tax by its rate (${s.taxes.filter(t=>t.pct>0).map(t=>esc(t.pct+'%')).join(', ')||'none set up in Zoho Books'}). If no rate matches, the full amount is sent with a note for the accountant.</p>
+  <p class="err" id="zerr"></p><div class="acts"><button class="btn p" type="button" id="zsave">Save accounts</button><button class="btn" type="button" id="zall">Send unsent expenses</button><button class="btn sp" type="button" id="zoff">Disconnect</button><button class="btn" type="button" id="cancel">Close</button></div>`;$('card').classList.add('wide');
+ $('zsave').onclick=async()=>{const map={};document.querySelectorAll('[data-zc]').forEach(el=>{if(el.value)map[COST_CATS[+el.dataset.zc]]=el.value});
+  try{await zApi({action:'map',map,paidThrough:$('zpay').value});toast('Zoho Books accounts saved');zForm()}catch(x){$('zerr').textContent='Could not save. Try again.'}};
+ $('zall').onclick=async()=>{const b=$('zall');b.disabled=true;$('zerr').textContent='';let n=0,last=null;
+  try{do{last=await zApi({action:'backfill'});n+=last.sent}while(last.left>0&&last.sent>0);const p=last.problems||[];
+   $('zerr').textContent=p.length?`${p.length} could not be sent: ${p.slice(0,3).map(x=>x.state==='setup'?'no account chosen for '+x.why:x.state==='supplier'?'an unpaid expense has no supplier':x.why||'refused').join('; ')}.`:'';toast(`${n} expense${n===1?'':'s'} sent to Zoho Books`)}
+  catch(x){$('zerr').textContent='Stopped: could not reach Zoho Books. '+n+' sent so far.'}b.disabled=false};zOff()}
+function zOff(){const off=$('zoff');if(off)off.onclick=async()=>{if(!confirm('Stop sending expenses to Zoho Books? Entries already there stay there.'))return;try{await zApi({action:'disconnect'});toast('Zoho Books disconnected');zForm()}catch(x){toast('Could not disconnect. Try again.')}}}
 /* Cashflow link: expenses saved in Bookkeeping are sent on to the Cashflow app. Revenue is not. */
 async function cfForm(){ui.modal={k:'cf'};let linked=null;try{linked=(await api({cashflowStatus:true})).linked}catch(x){}
  $('card').innerHTML=`<h3>Cashflow link</h3><p class="note">${linked===null?'Could not check the link. Check your internet connection.':linked?'<b>Connected.</b> Every expense saved in Bookkeeping goes to the Cashflow app by itself: paid ones as money out, unpaid ones as payables due. Revenue is not sent; enter it in Cashflow by hand.':'<b>Not connected.</b> In the Cashflow app open Settings, find Claude connector, press Copy link, and paste it here.'}</p>
@@ -736,7 +773,7 @@ async function cfForm(){ui.modal={k:'cf'};let linked=null;try{linked=(await api(
 function signOut(){if(!confirm('Sign out on this device?'))return;try{localStorage.removeItem(ACCT_KEY);localStorage.removeItem(CACHE_KEY)}catch(e){}location.reload()}
 
 if(!acct?.key){login()}else{
- $('who').textContent=acct.name+(FULL()?' · full access':'');if(FULL()){const b=$('pwb');b.hidden=false;b.onclick=pwForm;const c=$('cfb');c.hidden=false;c.onclick=cfForm}$('out').addEventListener('click',signOut);
+ $('who').textContent=acct.name+(FULL()?' · full access':'');if(FULL()){const b=$('pwb');b.hidden=false;b.onclick=pwForm;const c=$('cfb');c.hidden=false;c.onclick=cfForm;const z=$('zbb');z.hidden=false;z.onclick=zForm}$('out').addEventListener('click',signOut);
  fromCache();render();pull();
  setInterval(()=>{if(document.visibilityState==='visible')pull()},30000);
  addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pull()});
