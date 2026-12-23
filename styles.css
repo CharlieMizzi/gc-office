@@ -164,3 +164,5 @@ ul.note{margin:4px 0 12px;padding-left:20px}
 .tbar:hover{filter:brightness(1.08)}.tbar span{overflow:hidden;text-overflow:ellipsis}
 .tnodate{position:absolute;left:8px;top:7px;bottom:7px;border:1px dashed var(--mute);background:transparent;border-radius:6px;padding:0 10px;color:var(--mute);cursor:pointer;font-size:13px}
 @media(max-width:600px){.trow{grid-template-columns:150px minmax(0,1fr)}.tlab .tag,.tlab.tsub .note{display:none}}
+#rld.new{background:var(--amber);color:#111;border-color:var(--amber)}
+@media(max-width:600px){#rld{padding-inline:14px;font-size:20px}#rld .rt{display:none}}

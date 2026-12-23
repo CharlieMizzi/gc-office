@@ -832,6 +832,13 @@ if(!acct?.key){login()}else{
  setInterval(()=>{if(document.visibilityState==='visible')pull()},30000);
  addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pull()});
 }
-if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+/* Refresh button: fetches the newest app files and data without closing the app.
+   It also lights up by itself when a new version has been released. */
+{const rb=$('rld')||document.createElement('button');let reg=null;const ready=()=>{rb.classList.add('new');rb.innerHTML='⟳<span class="rt"> New version: refresh</span>'};
+ if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').then(r=>{reg=r;if(r.waiting)ready();r.addEventListener('updatefound',()=>{const w=r.installing;w&&w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)ready()})});setInterval(()=>r.update().catch(()=>{}),15*60e3)}).catch(()=>{});
+ rb.addEventListener('click',async()=>{if(ui.modal&&!confirm('Close the open form and refresh? Anything not saved will be lost.'))return;rb.disabled=true;rb.innerHTML='⟳<span class="rt"> Refreshing…</span>';
+  try{if(reg)await Promise.race([reg.update(),new Promise(r=>setTimeout(r,4000))])}catch(x){}
+  try{const ks=await caches.keys();await Promise.all(ks.map(k=>caches.open(k).then(c=>Promise.all(['./','./index.html','./app.js','./styles.css'].map(u=>c.delete(u))))))}catch(x){}
+  location.reload()})}
 
 }
