@@ -653,7 +653,7 @@ const ACCT_KEY='gcOffice.acct',CACHE_KEY='gcOffice.cache';
 let acct=null;try{acct=JSON.parse(localStorage.getItem(ACCT_KEY))}catch(e){}
 function newId(){return Date.now().toString(36)+Math.random().toString(36).slice(2,8)}
 function setSync(st,msg){const e=$('sync');if(!e)return;e.className=st||'';e.querySelector('span').textContent=msg}
-async function api(body){const r=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json','X-Office-Key':acct.key},body:JSON.stringify(body)});if(!r.ok){const e=new Error('http '+r.status);e.status=r.status;throw e}return r.json()}
+async function api(body){const r=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json','X-Office-Key':acct.key},body:JSON.stringify(body)});if(!r.ok){const e=new Error('http '+r.status);e.status=r.status;try{e.reason=String((await r.json()).error||'')}catch(x){}throw e}return r.json()}
 function cache(){try{const o={};for(const k of ALL())o[k]=[...D[k].entries()];localStorage.setItem(CACHE_KEY,JSON.stringify({role:acct.role,o}))}catch(e){}}
 function fromCache(){try{const c=JSON.parse(localStorage.getItem(CACHE_KEY));if(c?.role!==acct.role)return;for(const k of ALL()){D[k]=new Map(c.o[k]||[]);loaded[k]=true}}catch(e){}}
 let pulling=false;
@@ -743,7 +743,7 @@ async function zForm(){ui.modal={k:'zb'};$('card').innerHTML='<h3>Zoho Books lin
   <p class="err" id="zerr"></p><div class="acts"><button class="btn p" type="submit">Connect</button><button class="btn" type="button" id="cancel">Close</button></div></form>`;
   $('zf').addEventListener('submit',async e=>{e.preventDefault();e.stopPropagation();const o={action:'connect',dc:$('zdc').value,clientId:$('zid').value.trim(),clientSecret:$('zse').value.trim(),code:$('zco').value.trim()};
    if(!o.clientId||!o.clientSecret||!o.code){$('zerr').textContent='Fill in all three boxes.';return}const b=e.target.querySelector('[type=submit]');b.disabled=true;
-   try{await zApi(o);toast('Zoho Books connected');zForm()}catch(x){b.disabled=false;$('zerr').textContent=x.status===422?'Zoho did not accept those details. The code works once and runs out after a few minutes: generate a new one and try again. Check the region too.':'Could not connect. Try again.'}});return}
+   try{await zApi(o);toast('Zoho Books connected');zForm()}catch(x){b.disabled=false;$('zerr').textContent=x.status===422?zWhy(x.reason):x.status===502?'Signed in to Zoho, but Zoho Books then answered: '+(x.reason||'no reason given')+'. Generate a new code and try again.':'Could not connect. Try again.'}});return}
  if(s.orgs){$('card').innerHTML=`<h3>Zoho Books link</h3><p class="note">Which set of books should expenses go to?</p><div class="grid"><label class="w">Organisation<select id="zorg">${s.orgs.map(o=>`<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('')}</select></label></div><p class="err" id="zerr"></p><div class="acts"><button class="btn p" type="button" id="zorgb">Use this one</button><button class="btn sp" type="button" id="zoff">Disconnect</button><button class="btn" type="button" id="cancel">Close</button></div>`;
   $('zorgb').onclick=async()=>{try{await zApi({action:'org',org:$('zorg').value});zForm()}catch(x){$('zerr').textContent='Could not save. Try again.'}};zOff();return}
  const EXP=['expense','cost_of_goods_sold','other_expense'],PAY=['bank','cash','credit_card'];
@@ -760,6 +760,12 @@ async function zForm(){ui.modal={k:'zb'};$('card').innerHTML='<h3>Zoho Books lin
   try{do{last=await zApi({action:'backfill'});n+=last.sent}while(last.left>0&&last.sent>0);const p=last.problems||[];
    $('zerr').textContent=p.length?`${p.length} could not be sent: ${p.slice(0,3).map(x=>x.state==='setup'?'no account chosen for '+x.why:x.state==='supplier'?'an unpaid expense has no supplier':x.why||'refused').join('; ')}.`:'';toast(`${n} expense${n===1?'':'s'} sent to Zoho Books`)}
   catch(x){$('zerr').textContent='Stopped: could not reach Zoho Books. '+n+' sent so far.'}b.disabled=false};zOff()}
+// Zoho's own reason for refusing the sign-in, in plain words.
+function zWhy(r){const m={invalid_code:'Zoho says the code is not valid. It works once and runs out after the time you chose, and it only works in the region it was made in. Generate a new code (set 10 minutes) and check the region matches the console address you used (.eu or .com).',
+ invalid_client:'Zoho does not recognise that Client ID in this region. Copy it again from the Client Secret tab, and check the region matches the console address (.eu or .com).',
+ invalid_client_secret:'Zoho says the Client Secret is wrong. Copy it again from the Client Secret tab.',
+ access_denied:'Zoho refused access for this account. Sign in to Zoho as the owner or an admin of the books and generate a new code.'};
+ return m[r]||'Zoho did not accept those details'+(r?' (it answered: '+r+')':'')+'. Generate a new code and try again, and check the region.'}
 function zOff(){const off=$('zoff');if(off)off.onclick=async()=>{if(!confirm('Stop sending expenses to Zoho Books? Entries already there stay there.'))return;try{await zApi({action:'disconnect'});toast('Zoho Books disconnected');zForm()}catch(x){toast('Could not disconnect. Try again.')}}}
 /* Cashflow link: expenses saved in Bookkeeping are sent on to the Cashflow app. Revenue is not. */
 async function cfForm(){ui.modal={k:'cf'};let linked=null;try{linked=(await api({cashflowStatus:true})).linked}catch(x){}
