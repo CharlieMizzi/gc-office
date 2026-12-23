@@ -61,7 +61,7 @@ const OFFICE_COLS = ['projects', 'people', 'txns', 'field', 'mgmt', 'logs', 'mat
 const FULL_ONLY_COLS = ['txns', 'budget', 'variations'];
 // Staff may read these but only full access may change them (e.g. the project status list).
 const FULL_WRITE_COLS = ['settings'];
-const MONEY_FIELDS = { projects: ['value', 'paidBefore'], people: ['rate'], materials: ['cost'], bookings: ['cost'], tools: ['value'] };
+const MONEY_FIELDS = { projects: ['value', 'paidBefore', 'retention', 'retDate', 'retDone'], people: ['rate'], materials: ['cost'], bookings: ['cost'], tools: ['value'] };
 const MAX_RECORD = 64 * 1024;
 const key = (col) => `office:${col}`;
 const recId = (v) => (/^[A-Za-z0-9_-]{1,64}$/.test(String(v || '')) ? String(v) : null);
