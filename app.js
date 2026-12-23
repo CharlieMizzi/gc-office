@@ -298,7 +298,7 @@ async function save(e){e.preventDefault();if(ui.modal?.bulk||!S[ui.modal?.k])ret
  const old=id?D[k].get(id):null;const doc={...o,created:old?.created||now,createdBy:old?.createdBy||acct.name,updated:now,updatedBy:acct.name};
  if(k==='tools'){if(moved(old,doc)){doc.movedBy=acct.name;if(old&&doc.since===old.since)doc.since=today()}else if(old){doc.movedBy=old.movedBy||''}}
  const rid=id||newId();const btn=$('frm').querySelector('[type=submit]');btn.disabled=true;
- try{await api({col:k,id:rid,data:doc});D[k].set(rid,doc);if(k==='tools'&&moved(old,doc))await logMove(rid,old,doc).catch(()=>{});cache();toast(id?'Saved':'Added');ui.modal=null;$('dlg').classList.remove('open');render()}
+ try{const sv=await api({col:k,id:rid,data:doc});D[k].set(rid,doc);if(k==='tools'&&moved(old,doc))await logMove(rid,old,doc).catch(()=>{});cache();toast(sv?.cashflow==='failed'?'Saved here, but it did not reach Cashflow. Use Cashflow → Send all expenses.':sv?.cashflow==='sent'&&doc.kind==='Expense'?(id?'Saved and sent to Cashflow':'Added and sent to Cashflow'):id?'Saved':'Added');ui.modal=null;$('dlg').classList.remove('open');render()}
  catch(err){btn.disabled=false;fail(err)}}
 async function del(){const b=$('del');if(b.dataset.c!=='1'){b.dataset.c='1';b.textContent='Tap again to delete';b.classList.add('d');return}
  const {k,id}=ui.modal;try{await api({col:k,id,delete:true});D[k].delete(id);cache();toast('Deleted');closeForm()}catch(err){fail(err)}}
@@ -724,10 +724,19 @@ function pwForm(){ui.modal={k:'pw'};$('card').innerHTML=`<h3>Change passwords</h
   if(full.length<8||staff.length<8||full===staff){$('perr').textContent='Two different passwords of at least 8 characters.';return}
   try{await api({passwords:{full,staff}});acct.key=full;try{localStorage.setItem(ACCT_KEY,JSON.stringify(acct))}catch(x){}toast('Passwords changed');closeForm()}
   catch(x){$('perr').textContent=x.status===409?'These passwords are set in Vercel, so change them there.':'Could not change them. Try again.'}})}
+/* Cashflow link: expenses saved in Bookkeeping are sent on to the Cashflow app. Revenue is not. */
+async function cfForm(){ui.modal={k:'cf'};let linked=null;try{linked=(await api({cashflowStatus:true})).linked}catch(x){}
+ $('card').innerHTML=`<h3>Cashflow link</h3><p class="note">${linked===null?'Could not check the link. Check your internet connection.':linked?'<b>Connected.</b> Every expense saved in Bookkeeping goes to the Cashflow app by itself: paid ones as money out, unpaid ones as payables due. Revenue is not sent; enter it in Cashflow by hand.':'<b>Not connected.</b> In the Cashflow app open Settings, find Claude connector, press Copy link, and paste it here.'}</p>
+ <form id="cff" novalidate><div class="grid"><label class="w">Cashflow connector address<input id="cfa" type="password" autocomplete="off" placeholder="https://…/api/cashflow-mcp/…"></label></div>
+ <p class="err" id="cferr"></p><div class="acts"><button class="btn p" type="submit">${linked?'Replace link':'Connect'}</button>${linked?'<button class="btn" type="button" id="cfall">Send all expenses</button><button class="btn sp" type="button" id="cfoff">Disconnect</button>':''}<button class="btn" type="button" id="cancel">Close</button></div></form>`;$('dlg').classList.add('open');
+ $('cff').addEventListener('submit',async e=>{e.preventDefault();e.stopPropagation();const v=$('cfa').value.trim();if(!v){$('cferr').textContent='Paste the address first.';return}
+  try{await api({cashflowLink:v});toast('Cashflow connected');cfForm()}catch(x){$('cferr').textContent=x.status===400?'That does not look like a Cashflow connector address.':x.status===422?'Cashflow did not recognise that address. Copy it again from the Cashflow app.':'Could not connect. Try again.'}});
+ const all=$('cfall');if(all)all.onclick=async()=>{all.disabled=true;$('cferr').textContent='';try{const r=await api({cashflowResync:true});toast(`${r.count} expense${r.count===1?'':'s'} sent to Cashflow`)}catch(x){$('cferr').textContent='Could not send them. Try again.'}all.disabled=false};
+ const off=$('cfoff');if(off)off.onclick=async()=>{if(!confirm('Stop sending expenses to Cashflow? Ones already sent stay there.'))return;try{await api({cashflowLink:''});toast('Cashflow disconnected');cfForm()}catch(x){$('cferr').textContent='Could not disconnect. Try again.'}}}
 function signOut(){if(!confirm('Sign out on this device?'))return;try{localStorage.removeItem(ACCT_KEY);localStorage.removeItem(CACHE_KEY)}catch(e){}location.reload()}
 
 if(!acct?.key){login()}else{
- $('who').textContent=acct.name+(FULL()?' · full access':'');if(FULL()){const b=$('pwb');b.hidden=false;b.onclick=pwForm}$('out').addEventListener('click',signOut);
+ $('who').textContent=acct.name+(FULL()?' · full access':'');if(FULL()){const b=$('pwb');b.hidden=false;b.onclick=pwForm;const c=$('cfb');c.hidden=false;c.onclick=cfForm}$('out').addEventListener('click',signOut);
  fromCache();render();pull();
  setInterval(()=>{if(document.visibilityState==='visible')pull()},30000);
  addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pull()});
