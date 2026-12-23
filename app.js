@@ -339,9 +339,10 @@ async function save(e){e.preventDefault();if(ui.modal?.bulk||!S[ui.modal?.k])ret
  const now=new Date().toISOString();
  const old=id?D[k].get(id):null;const doc={...o,created:old?.created||now,createdBy:old?.createdBy||acct.name,updated:now,updatedBy:acct.name};
  if(k==='tools'){if(moved(old,doc)){doc.movedBy=acct.name;if(old&&doc.since===old.since)doc.since=today()}else if(old){doc.movedBy=old.movedBy||''}}
+ if((k==='tasks'||k==='phases')&&old?.fromVar)doc.fromVar=old.fromVar;
  if(k==='variations'){for(const f of ['taskId','phaseId','status'])if(old?.[f]!=null&&doc[f]==null)doc[f]=old[f]}
  const rid=id||newId();const btn=$('frm').querySelector('[type=submit]');btn.disabled=true;
- try{const sv=await api({col:k,id:rid,data:doc});D[k].set(rid,doc);if(k==='tools'&&moved(old,doc))await logMove(rid,old,doc).catch(()=>{});if(k==='variations')await varTodo(rid,old,doc).catch(()=>toast('Saved, but could not add it to Tasks / Project plan. Try saving again.'));cache();toast(linkMsg(sv,doc,id));ui.modal=null;$('dlg').classList.remove('open');render()}
+ try{const sv=await api({col:k,id:rid,data:doc});D[k].set(rid,doc);if(k==='tools'&&moved(old,doc))await logMove(rid,old,doc).catch(()=>{});if(k==='variations')await varTodo(rid,old,doc).catch(()=>toast('Saved, but could not add it to Tasks / Project plan. Try saving again.'));if((k==='tasks'||k==='phases')&&doc.fromVar)await twinSync(k,doc).catch(()=>toast('Saved, but the matching '+(k==='tasks'?'Project plan stage':'task')+' could not be updated.'));cache();toast(linkMsg(sv,doc,id));ui.modal=null;$('dlg').classList.remove('open');render()}
  catch(err){btn.disabled=false;fail(err)}}
 /* QS: a variation ticked "To be done" gets one task and one Project plan stage, with no date. No amounts are copied (staff see those tabs). */
 const varTitle=v=>[v.varno,v.type||'Variation'].filter(Boolean).join(' ')+': '+(v.desc||'');
@@ -351,6 +352,12 @@ async function varTodo(rid,old,v){const now=new Date().toISOString();const by={u
  if(v.todo&&!v.phaseId){const id=newId();const r={project:v.project,name:t,start:'',end:'',status:'Planned',who:'',notes:'From QS. Give it a date here.',fromVar:rid,created:now,createdBy:acct.name,...by};await api({col:'phases',id,data:r});D.phases.set(id,r);v.phaseId=id;ch=true}
  else if(v.phaseId&&ot&&ot!==t){const r=D.phases.get(v.phaseId);if(r&&r.name===ot){const n={...r,name:t,project:v.project,...by};delete n._id;await api({col:'phases',id:v.phaseId,data:n});D.phases.set(v.phaseId,n)}}
  if(ch){await api({col:'variations',id:rid,data:v});D.variations.set(rid,v)}}
+/* A task and a Project plan stage made from the same QS entry keep the same dates: task Start = stage Start, task Due = stage Finish. Done follows too. */
+const ST2PH={'To do':'Planned','In progress':'In progress','Done':'Done'},PH2ST={'Planned':'To do','In progress':'In progress','Done':'Done'};
+async function twinSync(k,d){const ok=k==='tasks'?'phases':'tasks';const hit=[...D[ok].entries()].find(([,r])=>r.fromVar===d.fromVar);if(!hit)return;const [oid,o]=hit;const n={...o};
+ if(k==='tasks'){n.start=d.start||d.due||o.start||'';n.end=d.due||'';if(ST2PH[d.status]&&!(o.status==='Delayed'&&d.status!=='Done'))n.status=ST2PH[d.status]}
+ else{n.start=d.start||'';n.due=d.end||'';if(PH2ST[d.status])n.status=PH2ST[d.status]}
+ if(['start','end','due','status'].every(f=>(n[f]||'')===(o[f]||'')))return;n.updated=new Date().toISOString();n.updatedBy=acct.name;delete n._id;await api({col:ok,id:oid,data:n});D[ok].set(oid,n)}
 async function del(){const b=$('del');if(b.dataset.c!=='1'){b.dataset.c='1';b.textContent='Tap again to delete';b.classList.add('d');return}
  const {k,id}=ui.modal;try{const dr=await api({col:k,id,delete:true});D[k].delete(id);cache();toast(dr?.zoho?.state==='failed'?'Deleted here, but Zoho Books kept its copy'+(dr.zoho.why?': '+dr.zoho.why:'')+'. Remove it there.':'Deleted');closeForm()}catch(err){fail(err)}}
 function fail(err){toast(err?.status===413?'That record is too large to save.':err?.status===401?'Sign-in was rejected. Sign out and in again.':'Not saved: check your internet connection and try again.')}
