@@ -16,6 +16,8 @@ const tot=r=>num(r.net)+num(r.vat);
 const mins=t=>{if(!t)return null;const [a,b]=t.split(':').map(Number);return a*60+(b||0)};
 const fieldHrs=r=>{const a=mins(r.tin),b=mins(r.tout);if(a==null||b==null)return 0;let m=b-a;if(m<0)m+=1440;return Math.max(0,m-num(r.brk))/60};
 const rate=id=>num(D.people.get(id)?.rate);
+const isInt=r=>!r.project&&r.kind!=='Revenue';
+const tproj=r=>r.project?pname(r.project):r.kind!=='Revenue'?'Internal expense':'';
 const pname=id=>{const p=D.projects.get(id);return p?((p.code?p.code+' · ':'')+p.name):''};
 const person=id=>Array.isArray(id)?id.map(x=>D.people.get(x)?.name||'').filter(Boolean).join(', '):(D.people.get(id)?.name||'');
 const permitTag=r=>!r.permit?'':r.permitDone?'<span class="tag g">Permit done</span>':'<span class="tag r">Permit needed</span>';
@@ -30,7 +32,7 @@ const toast=m=>{const t=$('toast');t.textContent=m;t.style.display='block';clear
 const field=(k,key)=>S[k].f.find(f=>f[0]===key);
 const show=(k,key,r)=>{const f=field(k,key);const v=r[key];if(!f)return esc(v);
   if(k==='projects'&&key==='status'&&v)return `<span class="tag ${stat(v)?.color??''}">${esc(v)}</span>`;
-  switch(f[2]){case'date':return esc(fdate(v));case'project':return esc(pname(v));case'person':case'people':return esc(person(v));case'check':return v?'Yes':'';case'money':return v===''||v==null?'':esc(eur(num(v)));
+  switch(f[2]){case'date':return esc(fdate(v));case'project':return k==='txns'&&!v&&r.kind!=='Revenue'?'<span class="tag">Internal expense</span>':esc(pname(v));case'person':case'people':return esc(person(v));case'check':return v?'Yes':'';case'money':return v===''||v==null?'':esc(eur(num(v)));
    case'select':return v?`<span class="tag ${tagc(v)}">${esc(v)}</span>`:'';default:return esc(v)}};
 const tagc=v=>({Revenue:'g',Expense:'b',Paid:'g',Unpaid:'r','Part paid':'a',Issue:'r','Health & safety':'r',High:'r',Open:'a','In progress':'b',Requested:'a',Booked:'b',Confirmed:'g','To do':'',Waiting:'a',Done:'g',Resolved:'g',Active:'g',Complete:'g',Quoting:'b','On hold':'a',Snagging:'a',Needed:'r',Quoted:'a',Ordered:'b',Delivered:'g','On site':'g',Inactive:'',Instruction:'b'}[v]||'');
 
@@ -166,7 +168,7 @@ function table(k){const s=S[k];const hasDate=k!=='tools'&&s.f.some(f=>f[2]==='da
  let list=rows(k).filter(r=>!hasProj||inPf(r));
  const dk=s.f.find(f=>f[2]==='date')?.[0];
  if(dk&&ui.from)list=list.filter(r=>(r[dk]||'')>=ui.from);if(dk&&ui.to)list=list.filter(r=>(r[dk]||'')<=ui.to);
- if(ui.q){const q=ui.q.toLowerCase();list=list.filter(r=>s.f.some(f=>{const v=f[2]==='project'?pname(r[f[0]]):isPer(f[2])?person(r[f[0]]):r[f[0]];return String(v??'').toLowerCase().includes(q)}))}
+ if(ui.q){const q=ui.q.toLowerCase();list=list.filter(r=>s.f.some(f=>{const v=f[2]==='project'?(k==='txns'?tproj(r):pname(r[f[0]])):isPer(f[2])?person(r[f[0]]):r[f[0]];return String(v??'').toLowerCase().includes(q)}))}
  const cols=s.cols.map(c=>typeof c==='string'?{k:c,l:field(k,c)[1].replace(' €',''),f:1}:c).filter(c=>FULL()||!(c.fmt===eur||field(k,c.k)?.[2]==='money'));
  const st=ui.sort[k]||{k:cols[0].k,d:dk===cols[0].k||cols[0].k==='needed'?-1:1};
  const sc=cols.find(c=>c.k===st.k)||cols[0];const val=r=>sc.v?sc.v(r):(field(k,sc.k)?.[2]==='project'?pname(r[sc.k]):isPer(field(k,sc.k)?.[2])?person(r[sc.k]):r[sc.k]??'');
@@ -177,7 +179,7 @@ function table(k){const s=S[k];const hasDate=k!=='tools'&&s.f.some(f=>f[2]==='da
  ${S2.some(x=>x!=null)?`<tfoot><tr>${cols.map((c,i)=>`<td class="${c.n?'n':''}">${i===0?L.length+(L.length===1?' row':' rows'):S2[i]!=null?esc(c.fmt(S2[i])):''}</td>`).join('')}</tr></tfoot>`:''}</table></div>`};
  const groups=L=>{const m=new Map();L.forEach(r=>{const p=r.project||'';if(!m.has(p))m.set(p,[]);m.get(p).push(r)});return [...m.entries()].sort((a,b)=>(a[0]?pname(a[0]):'~').localeCompare(b[0]?pname(b[0]):'~'))};
  let extra='',after='';
- if(k==='txns'){let e=0,r=0;list.forEach(x=>x.kind==='Revenue'?r+=num(x.net):e+=num(x.net));extra=`<div class="kpis"><div class="kpi" style="--k:var(--green)"><b>${eur(r)}</b><span>Revenue (net)</span></div><div class="kpi" style="--k:var(--red)"><b>${eur(e)}</b><span>Expenses (net)</span></div><div class="kpi" style="--k:var(--blue)"><b>${eur(r-e)}</b><span>Difference</span></div><div class="kpi" style="--k:var(--amber)"><b>${eur(list.filter(x=>x.status==='Unpaid'||x.status==='Part paid').reduce((t,x)=>t+tot(x),0))}</b><span>Unpaid / part paid (gross)</span></div></div>`}
+ if(k==='txns'){let e=0,r=0;list.forEach(x=>x.kind==='Revenue'?r+=num(x.net):e+=num(x.net));extra=`<div class="kpis"><div class="kpi" style="--k:var(--green)"><b>${eur(r)}</b><span>Revenue (net)</span></div><div class="kpi" style="--k:var(--red)"><b>${eur(e)}</b><span>Expenses (net)${(()=>{const i=list.filter(isInt).reduce((t,x)=>t+num(x.net),0);return i?` · ${eur(i)} internal`:''})()}</span></div><div class="kpi" style="--k:var(--blue)"><b>${eur(r-e)}</b><span>Difference</span></div><div class="kpi" style="--k:var(--amber)"><b>${eur(list.filter(x=>x.status==='Unpaid'||x.status==='Part paid').reduce((t,x)=>t+tot(x),0))}</b><span>Unpaid / part paid (gross)</span></div></div>`}
  if(k==='field'||k==='mgmt'){const by={};list.forEach(r=>{const n=person(r.person)||'Unknown';by[n]=(by[n]||0)+(k==='field'?fieldHrs(r):num(r.hours))});const mx=Math.max(1,...Object.values(by));const ent=Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,12);
   extra=ent.length?`<h2>Hours by person${ui.from||ui.to?'':' (all dates)'}</h2><div class="bars">${ent.map(([n,v])=>`<div class="brow"><span>${esc(n)}</span><div class="track"><div class="fill" style="width:${v/mx*100}%;background:${S[k].c}"></div></div><b>${h(v)} h</b></div>`).join('')}</div><h2>Entries</h2>`:''}
  if(k==='tools'){const c={};rows('tools').forEach(r=>c[r.where]=(c[r.where]||0)+1);const mv=rows('toolmoves').filter(x=>!ui.pf||x.project===ui.pf).sort((a,b)=>(b.at||b.date+(b.time||'')).localeCompare(a.at||a.date+(a.time||''))).slice(0,15);
@@ -191,7 +193,7 @@ function table(k){const s=S[k];const hasDate=k!=='tools'&&s.f.some(f=>f[2]==='da
  ${hasDate?`<input type="date" id="from" value="${ui.from}" aria-label="From date"><input type="date" id="to" value="${ui.to}" aria-label="To date">`:''}
  ${hasProj?`<select id="tpf" aria-label="Project"><option value="">All projects</option>${rows('projects').filter(p=>!isClosed(p.status)||p._id===ui.pf).sort((a,b)=>pname(a._id).localeCompare(pname(b._id))).map(p=>`<option value="${esc(p._id)}" ${p._id===ui.pf?'selected':''}>${esc(pname(p._id))}</option>`).join('')}</select><label class="ck"><input type="checkbox" id="tgrp" ${ui.group?'checked':''}> Group by project</label>`:''}
 </div>
- ${list.length?(ui.group&&hasProj?groups(list).map(([pid,g])=>`<h2 class="grp"><span class="dot" style="--pc:${pid?pcol(pid):'#8a939e'}"></span>${esc(pid?pname(pid):'No project')} <span class="note">${g.length} ${g.length===1?esc(s.one):esc(s.one)+'s'}${k==='tasks'?' · '+g.filter(x=>x.status!=='Done').length+' open':''}</span></h2>`+tbl(g)).join(''):tbl(list))
+ ${list.length?(ui.group&&hasProj?groups(list).map(([pid,g])=>`<h2 class="grp"><span class="dot" style="--pc:${pid?pcol(pid):'#8a939e'}"></span>${esc(pid?pname(pid):k==='txns'?'Internal (no project)':'No project')} <span class="note">${g.length} ${g.length===1?esc(s.one):esc(s.one)+'s'}${k==='tasks'?' · '+g.filter(x=>x.status!=='Done').length+' open':''}</span></h2>`+tbl(g)).join(''):tbl(list))
  :`<div class="empty">${loaded[k]?`Nothing here yet${ui.q||ui.from||ui.to||ui.pf?' for this filter':''}. Use “Add ${s.one}” to start.`:'Loading…'}</div>`}${after}`}
 
 function overview(){if(!FULL())return staffOverview();const pid=ui.pf;const C=costs(pid);const t=today(),w=addDays(t,7);
@@ -237,7 +239,7 @@ function budgetView(){const pid=ui.pf;const C=costs(pid);
 function input(k,f,v){const [key,l,type,req,opt]=f;const id='f_'+key;const r=req?' required':'';const lab=`${esc(l)}${req?' *':''}`;
  let el;
  if(type==='select')el=`<select id="${id}"${r}><option value=""></option>${(typeof opt==='function'?opt():opt).concat(typeof opt==='function'&&v&&!opt().includes(v)?[v]:[]).map(o=>`<option ${o===v?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
- else if(type==='project')el=`<select id="${id}"${r}><option value=""></option>${rows('projects').filter(p=>!isClosed(p.status)||p._id===v).map(p=>`<option value="${esc(p._id)}" ${p._id===v?'selected':''}>${esc(pname(p._id))}</option>`).join('')}</select>`;
+ else if(type==='project')el=`<select id="${id}"${r}><option value="">${k==='txns'?'Internal expense (no project)':''}</option>${rows('projects').filter(p=>!isClosed(p.status)||p._id===v).map(p=>`<option value="${esc(p._id)}" ${p._id===v?'selected':''}>${esc(pname(p._id))}</option>`).join('')}</select>`;
  else if(type==='check')el=`<span class="ckf"><input type="checkbox" id="${id}" ${v===true||v==='true'?'checked':''}> Yes</span>`;
  else if(type==='people'){const sel=ids(v);el=`<div class="plist" id="${id}" role="group" aria-label="${esc(l)}">${rows('people').filter(p=>p.active!=='Inactive'||sel.includes(p._id)).sort((a,b)=>(a.role||'').localeCompare(b.role||'')||String(a.name).localeCompare(b.name)).map(p=>`<label class="ck"><input type="checkbox" value="${esc(p._id)}" ${sel.includes(p._id)?'checked':''}> ${esc(p.name)}<span class="note">${esc(p.trade||p.role||'')}</span></label>`).join('')||'<span class="note">Add people on the People page first.</span>'}</div>`}
  else if(type==='person')el=`<select id="${id}"${r}><option value=""></option>${rows('people').filter(p=>(p.active!=='Inactive'&&(!opt||p.role===opt))||p._id===v).sort((a,b)=>String(a.name).localeCompare(b.name)).map(p=>`<option value="${esc(p._id)}" ${p._id===v?'selected':''}>${esc(p.name)}</option>`).join('')}</select>`;
@@ -601,7 +603,7 @@ function buildReport(){const J=window.jspdf?.jsPDF;if(!J)throw new Error('pdf');
  const bp=Object.entries(by).sort((a,b)=>(b[1].f+b[1].m)-(a[1].f+a[1].m));
  y=bp.length?pdfTable(doc,y,FULL()?['Person','Field hours','Management hours','Labour cost']:['Person','Field hours','Management hours'],bp.map(([n,v])=>FULL()?[n,h(v.f),h(v.m),E(v.c)]:[n,h(v.f),h(v.m)]),FULL()?[2,1,1,1]:[2,1,1],{right:[1,2,3],total:FULL()?['Total',h(fh),h(mh),E(bp.reduce((a,[,v])=>a+v.c,0))]:['Total',h(fh),h(mh)]}):pdfNone(doc,y,'No time recorded in this period.')}
  if(FULL()&&secOn('txns')){y=pdfHeading(doc,y,'Bookkeeping');
-  y=txns.length?pdfTable(doc,y,['Date','Type','Project','Category','Supplier / client','Description','Net','VAT','Payment'],txns.map(x=>[fdate(x.date),x.kind,pname(x.project),x.category,x.party,x.desc,E(num(x.net)),E(num(x.vat)),x.status]),[1.05,0.85,1.4,1,1.2,1.5,1.05,0.85,0.8],{right:[6,7],size:8}):pdfNone(doc,y,'No transactions in this period.')}
+  y=txns.length?pdfTable(doc,y,['Date','Type','Project','Category','Supplier / client','Description','Net','VAT','Payment'],txns.map(x=>[fdate(x.date),x.kind,tproj(x),x.category,x.party,x.desc,E(num(x.net)),E(num(x.vat)),x.status]),[1.05,0.85,1.4,1,1.2,1.5,1.05,0.85,0.8],{right:[6,7],size:8}):pdfNone(doc,y,'No transactions in this period.')}
  if(secOn('time')){y=pdfHeading(doc,y,'Field time');
  y=field.length?pdfTable(doc,y,['Date','Worker','Project','In','Out','Hours','Work done'],field.map(x=>[fdate(x.date),person(x.person),pname(x.project),x.tin,x.tout,h(fieldHrs(x)),x.task]),[0.9,1.2,1.5,0.5,0.5,0.6,1.8],{right:[5],total:['Total','','','','',h(fh),'']}):pdfNone(doc,y,'No field time in this period.');
  y=pdfHeading(doc,y,'Management time');
@@ -632,7 +634,7 @@ function csv(k){const s=S[k];const list=rows(k).filter(r=>!s.f.some(f=>f[2]==='p
  const cell=v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
  const fs=s.f.filter(f=>FULL()||f[2]!=='money');const head=fs.map(f=>f[1]);const extra=k==='field'?(FULL()?['Hours','Cost €']:['Hours']):k==='txns'?['Total €']:[];
  const lines=[[...head,...extra].map(cell).join(',')];
- for(const r of list){const vals=fs.map(f=>f[2]==='check'?(r[f[0]]?'Yes':''):f[2]==='project'?pname(r[f[0]]):isPer(f[2])?person(r[f[0]]):r[f[0]]);if(k==='field'){vals.push(h(fieldHrs(r)));if(FULL())vals.push((fieldHrs(r)*rate(r.person)).toFixed(2))}if(k==='txns')vals.push(tot(r).toFixed(2));lines.push(vals.map(cell).join(','))}
+ for(const r of list){const vals=fs.map(f=>f[2]==='check'?(r[f[0]]?'Yes':''):f[2]==='project'?(k==='txns'?tproj(r):pname(r[f[0]])):isPer(f[2])?person(r[f[0]]):r[f[0]]);if(k==='field'){vals.push(h(fieldHrs(r)));if(FULL())vals.push((fieldHrs(r)*rate(r.person)).toFixed(2))}if(k==='txns')vals.push(tot(r).toFixed(2));lines.push(vals.map(cell).join(','))}
  const text=lines.join('\n');const name=`${s.t.replace(/\W+/g,'-').toLowerCase()}-${today()}.csv`;
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+text],{type:'text/csv'}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
 
