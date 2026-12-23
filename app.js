@@ -358,6 +358,16 @@ async function twinSync(k,d){const ok=k==='tasks'?'phases':'tasks';const hit=[..
  if(k==='tasks'){n.start=d.start||d.due||o.start||'';n.end=d.due||'';if(ST2PH[d.status]&&!(o.status==='Delayed'&&d.status!=='Done'))n.status=ST2PH[d.status]}
  else{n.start=d.start||'';n.due=d.end||'';if(PH2ST[d.status])n.status=PH2ST[d.status]}
  if(['start','end','due','status'].every(f=>(n[f]||'')===(o[f]||'')))return;n.updated=new Date().toISOString();n.updatedBy=acct.name;delete n._id;await api({col:ok,id:oid,data:n});D[ok].set(oid,n)}
+/* Catch-up: any QS task and stage whose dates or status differ (dated before this existed, entered elsewhere) are brought into step; the one changed last wins. */
+let twinBusy=false;
+async function twinFix(){if(twinBusy||!canWrite||!loaded.tasks||!loaded.phases)return;twinBusy=true;let n=0;
+ try{const ph=new Map();for(const [id,r] of D.phases)if(r.fromVar)ph.set(r.fromVar,r);
+  for(const [,t] of [...D.tasks]){if(!t.fromVar)continue;const p=ph.get(t.fromVar);if(!p)continue;
+   const tEnd=t.due||'',pEnd=p.end||'';const same=(t.start||t.due||'')===(p.start||'')&&tEnd===pEnd;if(same)continue;
+   const tDated=!!(t.start||t.due),pDated=!!(p.start||p.end);
+   const useTask=tDated&&(!pDated||String(t.updated||'')>=String(p.updated||''));
+   await twinSync(useTask?'tasks':'phases',useTask?t:p);n++}}
+ finally{twinBusy=false}if(n&&!ui.modal)render()}
 async function del(){const b=$('del');if(b.dataset.c!=='1'){b.dataset.c='1';b.textContent='Tap again to delete';b.classList.add('d');return}
  const {k,id}=ui.modal;try{const dr=await api({col:k,id,delete:true});D[k].delete(id);cache();toast(dr?.zoho?.state==='failed'?'Deleted here, but Zoho Books kept its copy'+(dr.zoho.why?': '+dr.zoho.why:'')+'. Remove it there.':'Deleted');closeForm()}catch(err){fail(err)}}
 function fail(err){toast(err?.status===413?'That record is too large to save.':err?.status===401?'Sign-in was rejected. Sign out and in again.':'Not saved: check your internet connection and try again.')}
@@ -731,7 +741,7 @@ async function pull(force){if(!acct||pulling)return;pulling=true;setSync('busy',
   if(j.role!==acct.role){acct.role=j.role;try{localStorage.setItem(ACCT_KEY,JSON.stringify(acct))}catch(x){}for(const k of ALL())D[k]=new Map();if(want){want=null;j=await getJ(API)}}
   for(const k of want||ALL()){const m=new Map();for(const rec of j.data?.[k]||[]){const {id,...rest}=rec;m.set(id,rest)}D[k]=m;loaded[k]=true}
   ver=j.ver||{};if(!want)fullAt=Date.now();
-  cache();setSync('','Synced '+new Date().toLocaleTimeString('en-MT',{hour:'2-digit',minute:'2-digit'}));if(!ui.modal)render()}
+  cache();setSync('','Synced '+new Date().toLocaleTimeString('en-MT',{hour:'2-digit',minute:'2-digit'}));if(!ui.modal)render();setTimeout(()=>twinFix().catch(()=>{}),50)}
  catch(e){if(e.status===401){try{localStorage.removeItem(ACCT_KEY);localStorage.removeItem(CACHE_KEY)}catch(x){}location.reload();return}setSync('err','Offline: showing saved copy')}
  finally{pulling=false}}
 function setupForm(){document.body.innerHTML=`<div class="login"><form class="card" id="sf" novalidate><img src="./icons/logo-mark.png" alt=""><h3>Set up GC Projects Office</h3><p>Choose the two passwords. You'll only see this screen once.</p>
