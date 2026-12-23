@@ -92,6 +92,9 @@ const S={
   f:[['name','Tool','text',1],['tag','Tool no. / serial','text'],['category','Category','select',0,TOOL_CATS],['where','Where is it now','select',1,TOOL_PLACES],['project','Project / site','project'],['person','With person','person'],['since','Since','date'],['value','Value €','money'],['notes','Notes','textarea']],
   cols:['tag','name','category',{k:'loc',l:'Where now',html:1,v:r=>locTag(r)},{k:'since',l:'Since',v:r=>fdate(r.since)},{k:'mb',l:'Moved by',v:r=>r.movedBy||r.updatedBy||''}],
   def:()=>({where:'In store',since:today()})},
+ phases:{t:'Project stages',one:'stage',c:'var(--red)',sub:'',
+  f:[['project','Project','project',1],['name','Stage','text',1],['start','Start','date',1],['end','Finish','date'],['status','Status','select',0,['Planned','In progress','Done','Delayed']],['who','Who is doing it (crew or subcontractor)','supplierlist'],['notes','Notes','textarea']],
+  cols:['project','name','start','end','status','who'],def:()=>({status:'Planned'})},
  toolmoves:{t:'Tool moves',one:'move',c:'var(--amber)',sub:'',
   f:[['date','Date','date',1],['time','Time','time'],['tool','Tool','text',1],['from','From','text'],['where','To','select',0,TOOL_PLACES],['project','Project / site','project'],['person','With person','person'],['by','Recorded by','text'],['notes','Notes','text']],cols:['date'],def:()=>({})},
  people:{t:'People',one:'person',c:'var(--mute)',sub:'Workers and managers.',
@@ -101,7 +104,7 @@ const S={
 };
 const FULL=()=>acct?.role==='full';
 const tabs=()=>TABS.filter(t=>FULL()||!['txns','budget','reports'].includes(t[0]));
-const TABS=[['overview','Overview','var(--blue)'],['reports','Reports'],['projects','Projects'],['schedule','Schedule'],['tasks','Tasks'],['txns','Bookkeeping'],['field','Field time'],['mgmt','Management time'],['logs','Site log'],['materials','Materials & tools'],['bookings','Subcontractors'],['tools','Tool log'],['budget','Budgets'],['suppliers','Suppliers'],['people','People']];
+const TABS=[['overview','Overview','var(--blue)'],['reports','Reports'],['projects','Projects'],['timeline','Project plan'],['schedule','Schedule'],['tasks','Tasks'],['txns','Bookkeeping'],['field','Field time'],['mgmt','Management time'],['logs','Site log'],['materials','Materials & tools'],['bookings','Subcontractors'],['tools','Tool log'],['budget','Budgets'],['suppliers','Suppliers'],['people','People']];
 
 /* ---------- state ---------- */
 const D={settings:new Map(),plan:new Map()};for(const k in S)D[k]=new Map();
@@ -141,6 +144,7 @@ function renderNav(){const v=view();$('nav').innerHTML=tabs().map(([k,l])=>`<a h
 function render(){renderNav();const v=view();document.body.classList.toggle('amber',!!S[v]&&S[v].c==='var(--amber)');document.documentElement.style.setProperty('--c',S[v]?S[v].c:'var(--blue)');
  if(v==='reports'){$('main').innerHTML=reportsView();return}
  if(v==='schedule'){$('main').innerHTML=scheduleView();return}
+ if(v==='timeline'){$('main').innerHTML=timelineView();return}
  $('main').innerHTML=v==='overview'?overview():(v==='budget'?budgetView():'')+table(v);
  if(document.activeElement?.id==='q'){}
 }
@@ -225,7 +229,7 @@ function input(k,f,v){const [key,l,type,req,opt]=f;const id='f_'+key;const r=req
  else if(type==='person')el=`<select id="${id}"${r}><option value=""></option>${rows('people').filter(p=>(p.active!=='Inactive'&&(!opt||p.role===opt))||p._id===v).sort((a,b)=>String(a.name).localeCompare(b.name)).map(p=>`<option value="${esc(p._id)}" ${p._id===v?'selected':''}>${esc(p.name)}</option>`).join('')}</select>`;
  else if(type==='textarea')el=`<textarea id="${id}"${r}>${esc(v)}</textarea>`;
  else if(type==='supplierlist')el=`<input id="${id}" list="sl" value="${esc(v)}"${r}>`;
- else el=`<input id="${id}" type="${type==='money'||type==='number'?'number':type}" ${type==='money'?'step="0.01"':type==='number'?'step="any"':''} value="${esc(v)}"${r}>`;
+ else el=`<input id="${id}" type="${type==='money'||type==='number'?'number':type}" ${type==='money'?'step="0.01"':type==='number'?'step="any"':''} value="${esc(v)}"${r}${k==='phases'&&key==='name'?' list="stl" placeholder="Pick or type a stage"':''}>${k==='phases'&&key==='name'?`<datalist id="stl">${STAGES.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>`:''}`;
  return type==='people'?`<div class="w plw"><span class="pll">${lab}</span>${el}</div>`:`<label class="${type==='textarea'?'w':''}">${lab}${el}${k==='projects'&&key==='status'&&FULL()?'<button type="button" class="lnk" id="mst2">Add or edit statuses…</button>':''}</label>`}
 function openForm(k,id,draft){const s=S[k];const r=draft||(id?D[k].get(id):{...s.def(),...(s.f.some(f=>f[2]==='project')&&ui.pf?{project:ui.pf}:{})})||{};
  ui.modal={k,id};document.body.classList.toggle('amber',s.c==='var(--amber)');document.documentElement.style.setProperty('--c',s.c);
@@ -379,6 +383,31 @@ const planId=(d,pid)=>d+'_'+String(pid).replace(/[^A-Za-z0-9_-]/g,'');
 const SCH=()=>{if(!ui.sch)ui.sch={from:monday(today()),days:6,mgmt:false};return ui.sch};
 const weekDays=()=>{const s=SCH();return Array.from({length:s.days},(_,i)=>addDays(s.from,i))};
 const dayLabel=d=>{const [y,m,dd]=d.split('-').map(Number);return new Date(y,m-1,dd).toLocaleDateString('en-MT',{weekday:'short',day:'numeric',month:'short'})};
+/* ---------- Project plan (timeline) ---------- */
+const STAGES=['Site set-up','Demolition / strip-out','Excavation','Structure','Masonry','Roofing','First fix (plumbing & electrical)','Plastering','Screeding','Tiling','Second fix','Joinery','Painting & finishes','Snagging','Handover'];
+const TL=()=>{if(!ui.tl){let span=6;try{span=num(localStorage.getItem('gc_tlspan'))||6}catch(x){}ui.tl={from:monthStart(today(),-1),span,done:false}}return ui.tl};
+const dnum=d=>Date.parse(d+'T00:00:00Z')/864e5;
+function timelineView(){const T=TL();const from=T.from,to=addDays(monthStart(from,T.span),-1);const a=dnum(from),len=dnum(to)-a+1;
+ const pos=(s,e)=>{const x=Math.max(dnum(s),a),y=Math.min(dnum(e||s),dnum(to));if(y<x)return null;return {l:(x-a)/len*100,w:Math.max((y-x+1)/len*100,0.6),cutL:dnum(s)<a,cutR:dnum(e||s)>dnum(to)}};
+ const months=Array.from({length:T.span},(_,i)=>monthStart(from,i));const t=today();const tp=dnum(t)>=a&&dnum(t)<=dnum(to)?(dnum(t)-a+.5)/len*100:null;
+ const grid=months.map(m=>`<i style="left:${(dnum(m)-a)/len*100}%"></i>`).join('')+(tp!=null?`<b class="tday" style="left:${tp}%"></b>`:'');
+ let projs=rows('projects').filter(p=>(T.done||!isClosed(p.status))&&(!ui.pf||p._id===ui.pf)).sort((x,y)=>(x.start||'9999').localeCompare(y.start||'9999')||pname(x._id).localeCompare(pname(y._id)));
+ const ph=rows('phases');const late=(e,st)=>e&&e<t&&!['Done'].includes(st);
+ const body=projs.map(p=>{const col=pcol(p._id);const st=ph.filter(x=>x.project===p._id).sort((x,y)=>(x.start||'').localeCompare(y.start||''));
+  const pb=p.start?pos(p.start,p.end||p.start):null;const pLate=p.end&&p.end<t&&!isClosed(p.status);
+  const bar=pb?`<button class="tbar${pb.cutL?' cl':''}${pb.cutR?' cr':''}${pLate?' late':''}" style="left:${pb.l}%;width:${pb.w}%;--pc:${col}" data-k="projects" data-id="${esc(p._id)}" title="${esc(pname(p._id))}: ${fdate(p.start)} to ${p.end?fdate(p.end):'no finish date'}"><span>${esc(fdate(p.start))} – ${p.end?esc(fdate(p.end)):'?'}${pLate?' · late':''}</span></button>`:(p.start?'':`<button class="tnodate" data-k="projects" data-id="${esc(p._id)}">No dates yet: click to set start and finish</button>`);
+  return `<div class="trow tproj"><div class="tlab"><span class="dot" style="--pc:${col}"></span><button class="lnk" data-k="projects" data-id="${esc(p._id)}" title="${esc(pname(p._id))}">${esc(pname(p._id))}</button>${p.status?`<span class="tag ${stat(p.status)?.color??''}">${esc(p.status)}</span>`:''}</div><div class="ttrack">${grid}${bar}</div></div>
+  ${st.map(x=>{const b=pos(x.start,x.end||x.start);const L=late(x.end,x.status);return `<div class="trow"><div class="tlab tsub"><button class="lnk" data-k="phases" data-id="${esc(x._id)}" title="${esc(x.name)}">${esc(x.name)}</button><span class="note">${esc(x.who||'')}</span></div><div class="ttrack">${grid}${b?`<button class="tbar ph ${x.status==='Done'?'done':''}${L?' late':''}${b.cutL?' cl':''}${b.cutR?' cr':''}" style="left:${b.l}%;width:${b.w}%;--pc:${col}" data-k="phases" data-id="${esc(x._id)}" title="${esc(x.name)}: ${fdate(x.start)}${x.end?' to '+fdate(x.end):''} · ${esc(x.status||'')}"><span>${esc(x.status==='Done'?'✓ ':'')}${esc(fdate(x.start))}${x.end&&x.end!==x.start?' – '+esc(fdate(x.end)):''}${L?' · late':''}</span></button>`:''}</div></div>`}).join('')}
+  <div class="trow"><div class="tlab tsub"><button class="lnk" data-addstage="${esc(p._id)}" ${canWrite?'':'disabled'}>+ Add stage</button></div><div class="ttrack">${grid}</div></div>`}).join('');
+ const head=months.map(m=>{const l=(dnum(m)-a)/len*100;const w=(dnum(monthStart(m,1))-dnum(m))/len*100;return `<span style="left:${l}%;width:${w}%">${MONTHS[+m.slice(5,7)-1].slice(0,3)} ${m.slice(2,4)}</span>`}).join('');
+ return `<h1>Project plan</h1><p class="sub">When each project starts and finishes, and its stages, across the months. Click a bar to change its dates.</p>
+ <div class="tools acts1"><button class="btn p" id="addstage" ${canWrite?'':'disabled'}>+ Add stage</button><button class="btn" id="addproj" ${canWrite?'':'disabled'}>+ Add project</button></div>
+ <div class="tools"><button class="btn" id="tlprev" aria-label="Earlier">◀ Earlier</button><button class="btn" id="tlnow">Today</button><button class="btn" id="tlnext" aria-label="Later">Later ▶</button>
+ <label class="note">Show <select id="tlspan">${[3,6,12].map(n=>`<option value="${n}" ${n===T.span?'selected':''}>${n} months</option>`).join('')}</select></label>
+ <label class="ck"><input type="checkbox" id="tldone" ${T.done?'checked':''}> Include finished projects</label></div>
+ ${projs.length?`<div class="scroll"><div class="tl"><div class="trow thead"><div class="tlab note">${esc(mlabel(from.slice(0,7)))} to ${esc(mlabel(to.slice(0,7)))}</div><div class="ttrack tmonths">${head}${tp!=null?`<b class="tday" style="left:${tp}%"><em>Today</em></b>`:''}</div></div>${body}</div></div>
+ <p class="note"><span class="tag r">late</span> means the finish date has passed and it isn't done yet. Stages can be given to your crew or to a subcontractor.</p>`
+ :`<div class="empty">${loaded.projects?'No projects to show. Add a project with a start and finish date.':'Loading…'}</div>`}`}
 function scheduleView(){const s=SCH();const days=weekDays();const t=today();
  const people=rows('people').filter(p=>p.active!=='Inactive'&&(p.role==='Field worker'||s.mgmt)).sort((a,b)=>(a.role||'').localeCompare(b.role||'')||String(a.name).localeCompare(b.name));
  const projs=rows('projects').filter(p=>!isClosed(p.status));
@@ -597,11 +626,16 @@ function csv(k){const s=S[k];const list=rows(k).filter(r=>!s.f.some(f=>f[2]==='p
 /* ---------- events ---------- */
 addEventListener('hashchange',()=>{ui.q='';render();scrollTo(0,0)});
 $('pf').addEventListener('change',e=>{ui.pf=e.target.value;try{localStorage.setItem('gc_pf',ui.pf)}catch(x){}render()});
-$('main').addEventListener('change',e=>{const t=e.target;if(t.id==='tpf'){ui.pf=t.value;try{localStorage.setItem('gc_pf',ui.pf)}catch(x){}return render()}if(t.id==='tgrp'){ui.group=t.checked;try{localStorage.setItem('gc_grp',ui.group?'1':'')}catch(x){}return render()}if(t.id==='xlsin'&&t.files?.[0]){const f=t.files[0];t.value='';return importFile(f)}if(t.dataset.plan)return planChange(t);if(t.dataset.rs){const v=secs().filter(x=>x!==t.dataset.rs);if(t.checked)v.push(t.dataset.rs);setSecs(v);return}if(t.id==='rproj'){ui.pf=t.value;try{localStorage.setItem('gc_pf',ui.pf)}catch(x){}return render()}if(t.id==='fcm'){FC().month=t.value;return render()}if(t.id==='fch'){FC().hpd=Math.min(16,Math.max(1,num(t.value)||8));try{localStorage.setItem('gc_hpd',FC().hpd)}catch(x){}return render()}if(t.id==='swsun'){SCH().days=t.checked?7:6;render()}if(t.id==='swmg'){SCH().mgmt=t.checked;render()}});
+$('main').addEventListener('change',e=>{const t=e.target;if(t.id==='tpf'){ui.pf=t.value;try{localStorage.setItem('gc_pf',ui.pf)}catch(x){}return render()}if(t.id==='tgrp'){ui.group=t.checked;try{localStorage.setItem('gc_grp',ui.group?'1':'')}catch(x){}return render()}if(t.id==='xlsin'&&t.files?.[0]){const f=t.files[0];t.value='';return importFile(f)}if(t.dataset.plan)return planChange(t);if(t.id==='tlspan'){TL().span=num(t.value)||6;try{localStorage.setItem('gc_tlspan',TL().span)}catch(x){}return render()}if(t.id==='tldone'){TL().done=t.checked;return render()}if(t.dataset.rs){const v=secs().filter(x=>x!==t.dataset.rs);if(t.checked)v.push(t.dataset.rs);setSecs(v);return}if(t.id==='rproj'){ui.pf=t.value;try{localStorage.setItem('gc_pf',ui.pf)}catch(x){}return render()}if(t.id==='fcm'){FC().month=t.value;return render()}if(t.id==='fch'){FC().hpd=Math.min(16,Math.max(1,num(t.value)||8));try{localStorage.setItem('gc_hpd',FC().hpd)}catch(x){}return render()}if(t.id==='swsun'){SCH().days=t.checked?7:6;render()}if(t.id==='swmg'){SCH().mgmt=t.checked;render()}});
 $('main').addEventListener('input',e=>{const t=e.target;if(t.id==='q'){ui.q=t.value;const p=t.selectionStart;render();const n=$('q');n.focus();n.setSelectionRange(p,p)}if(t.id==='from'||t.id==='to'){ui[t.id]=t.value;render()}if(t.id==='rfrom'||t.id==='rto'){RP()[t.id==='rfrom'?'from':'to']=t.value}});
 $('main').addEventListener('click',e=>{const a=e.target.closest('[data-pf]');if(a){ui.pf=a.dataset.pf;return}
  const th=e.target.closest('th[data-s]');if(th){const v=view();const cur=ui.sort[v];ui.sort[v]={k:th.dataset.s,d:cur&&cur.k===th.dataset.s?-cur.d:1};render();return}
- if(e.target.id==='rpdf')return downloadReport();if(e.target.id==='fcpdf')return downloadForecast();{const q=e.target.closest('[data-rq]');if(q){const v=RQUICK.find(x=>x[0]===q.dataset.rq)[2];setSecs(v||RSEC.map(x=>x[0]));return render()}}{const sc=SCH();if(e.target.id==='swprev'){sc.from=addDays(sc.from,-7);return render()}if(e.target.id==='swnext'){sc.from=addDays(sc.from,7);return render()}if(e.target.id==='swnow'){sc.from=monday(today());return render()}if(e.target.id==='swcopy')return copyWeek();const fb=e.target.closest('[data-fill]');if(fb)return fillRow(fb.dataset.fill)}const pr=e.target.closest('[data-preset]');if(pr){const p=PRESETS.find(x=>x[0]===pr.dataset.preset);const [f,t]=p[2](today());ui.rp={from:f,to:t};return render()}if(e.target.id==='add')return openForm(view());if(e.target.id==='tmove')return moveForm();if(e.target.id==='bulk')return bulkForm(view());if(e.target.id==='crew'){bulkForm('field');$('bday').value=today();return fillCrew()}if(e.target.id==='mst')return statusForm();if(e.target.id==='csv')return csv(view());
+ if(e.target.id==='rpdf')return downloadReport();if(e.target.id==='fcpdf')return downloadForecast();{const q=e.target.closest('[data-rq]');if(q){const v=RQUICK.find(x=>x[0]===q.dataset.rq)[2];setSecs(v||RSEC.map(x=>x[0]));return render()}}{const sc=SCH();if(e.target.id==='swprev'){sc.from=addDays(sc.from,-7);return render()}if(e.target.id==='swnext'){sc.from=addDays(sc.from,7);return render()}if(e.target.id==='swnow'){sc.from=monday(today());return render()}if(e.target.id==='swcopy')return copyWeek();const fb=e.target.closest('[data-fill]');if(fb)return fillRow(fb.dataset.fill)}const pr=e.target.closest('[data-preset]');if(pr){const p=PRESETS.find(x=>x[0]===pr.dataset.preset);const [f,t]=p[2](today());ui.rp={from:f,to:t};return render()}if(e.target.id==='add')return openForm(view());
+ {const tb=e.target.closest('[data-k][data-id]');if(tb&&view()==='timeline')return openForm(tb.dataset.k,tb.dataset.id)}
+ {const as=e.target.closest('[data-addstage]');if(as){const prev=rows('phases').filter(x=>x.project===as.dataset.addstage).sort((x,y)=>(y.end||y.start||'').localeCompare(x.end||x.start||''))[0];const p=D.projects.get(as.dataset.addstage)||{};return openForm('phases',null,{...S.phases.def(),project:as.dataset.addstage,start:prev?addDays(prev.end||prev.start,1):(p.start||today())})}}
+ if(e.target.id==='addstage')return openForm('phases',null,{...S.phases.def(),project:ui.pf||'',start:today()});
+ if(e.target.id==='addproj')return openForm('projects');
+ {const T=TL();if(e.target.id==='tlprev'){T.from=monthStart(T.from,-Math.max(1,Math.floor(T.span/3)));return render()}if(e.target.id==='tlnext'){T.from=monthStart(T.from,Math.max(1,Math.floor(T.span/3)));return render()}if(e.target.id==='tlnow'){T.from=monthStart(today(),-1);return render()}}if(e.target.id==='tmove')return moveForm();if(e.target.id==='bulk')return bulkForm(view());if(e.target.id==='crew'){bulkForm('field');$('bday').value=today();return fillCrew()}if(e.target.id==='mst')return statusForm();if(e.target.id==='csv')return csv(view());
  const tr=e.target.closest('tr[data-id]');if(tr)openForm(tr.dataset.k||view(),tr.dataset.id)});
 $('main').addEventListener('keydown',e=>{if(e.key==='Enter'){const tr=e.target.closest('tr[data-id]');if(tr)openForm(tr.dataset.k||view(),tr.dataset.id)}});
 $('card').addEventListener('submit',save);
