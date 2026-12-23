@@ -42,6 +42,11 @@ const COLORS=[['g','Green'],['b','Blue'],['a','Amber'],['r','Red'],['','Grey']];
 const statuses=()=>{const it=D.settings?.get('projectStatus')?.items;return Array.isArray(it)&&it.length?it:DEF_STATUS};
 const stat=n=>statuses().find(x=>x.name===n);
 const isClosed=n=>!!stat(n)?.closed;
+/* VAT: type the gross (incl. VAT) and the net and VAT are worked out. Malta rates. */
+const VAT_RATES=['18%','12%','7%','5%','0%'];
+const r2=n=>Math.round(n*100)/100;
+const splitVat=(gross,rate)=>{const g=num(gross),p=num(String(rate??'18').replace('%',''));const net=r2(g/(1+p/100));return {net,vat:r2(g-net)}};
+const vatFill=row=>{if(row.gross===''||row.gross==null)return row;const {net,vat}=splitVat(row.gross,row.vatrate||'18%');row.net=String(net);row.vat=String(vat);return row};
 const COST_CATS=['Materials','Labour','Subcontract','Plant & tools','Transport','Fuel','Permits & fees','Overheads','Other'];
 const REV_CATS=['Deposit','Stage payment','Final invoice','Variation','Retention release','Other income'];
 const TOOL_CATS=['Power tool','Hand tool','Plant / machine','Ladder / scaffold','Measuring / laser','Safety','Other'];
@@ -64,9 +69,9 @@ const LST=id=>{const v=D.settings?.get('lists')?.items?.[id];return Array.isArra
 /* field: [key,label,type,required,options/extra] */
 const S={
  txns:{t:'Bookkeeping',one:'transaction',c:'var(--blue)',sub:'Daily expenses and revenue, per project. Amounts in euro.',
-  f:[['date','Date','date',1],['kind','Type','select',1,['Expense','Revenue']],['project','Project','project'],['category','Category','select',1,()=>[...LST('cost'),...LST('rev')]],['party','Supplier / client','supplierlist'],['ref','Invoice / receipt no.','text'],['desc','Description','text'],['net','Net amount €','money',1],['vat','VAT €','money'],['status','Payment','select',0,['Paid','Unpaid','Part paid']],['method','Method','select',0,['Bank transfer','Card','Cash','Cheque','Direct debit']],['notes','Notes','textarea']],
+  f:[['date','Date','date',1],['kind','Type','select',1,['Expense','Revenue']],['project','Project','project'],['category','Category','select',1,()=>[...LST('cost'),...LST('rev')]],['party','Supplier / client','supplierlist'],['ref','Invoice / receipt no.','text'],['desc','Description','text'],['gross','Gross amount € (incl. VAT)','money'],['vatrate','VAT rate','select',0,VAT_RATES],['net','Net amount €','money',1],['vat','VAT €','money'],['status','Payment','select',0,['Paid','Unpaid','Part paid']],['method','Method','select',0,['Bank transfer','Card','Cash','Cheque','Direct debit']],['notes','Notes','textarea']],
   cols:['date','kind','project','category','party','desc','status',{k:'total',l:'Total €',n:1,v:r=>tot(r),fmt:eur}],
-  def:()=>({date:today(),kind:'Expense',status:'Paid',method:'Bank transfer'})},
+  def:()=>({date:today(),kind:'Expense',status:'Paid',method:'Bank transfer',vatrate:'18%'})},
  field:{t:'Field time',one:'time entry',c:'var(--amber)',sub:'Admin records each field worker\'s time in and out, and the project they worked on.',
   f:[['date','Date','date',1],['person','Worker','person',1,'Field worker'],['project','Project','project',1],['tin','Time in','time',1],['tout','Time out','time',1],['brk','Break (minutes)','number'],['task','Work done','text'],['notes','Notes','textarea']],
   cols:['date','person','project','tin','tout',{k:'hrs',l:'Hours',n:1,v:r=>fieldHrs(r),fmt:h},{k:'cost',l:'Cost €',n:1,v:r=>fieldHrs(r)*rate(r.person),fmt:eur},'task'],
@@ -352,7 +357,7 @@ function drawBulk(){const {k,rows:rs}=bulk;const fs=bulkFields(k);
  <div class="acts"><button class="btn p" type="button" id="bsave">Save all</button><button class="btn" type="button" id="badd">Add 10 rows</button><button class="btn" type="button" id="cancel">Cancel</button></div>`;
  const c=$('card');
  $('bplan')?.addEventListener('click',fillCrew);
- c.querySelectorAll('[data-r]').forEach(el=>{el.addEventListener(el.tagName==='SELECT'||el.type==='checkbox'?'change':'input',()=>{bulk.rows[el.dataset.r][fs[el.dataset.c][0]]=el.type==='checkbox'?el.checked:el.value;bsum()});el.addEventListener('paste',pasteBulk)});
+ c.querySelectorAll('[data-r]').forEach(el=>{el.addEventListener(el.tagName==='SELECT'||el.type==='checkbox'?'change':'input',()=>{const row=bulk.rows[el.dataset.r],key=fs[el.dataset.c][0];row[key]=el.type==='checkbox'?el.checked:el.value;if(k==='txns'&&(key==='gross'||key==='vatrate')&&row.gross!==''){vatFill(row);for(const kk of ['net','vat']){const ci=fs.findIndex(f=>f[0]===kk);const inp=c.querySelector(`[data-r="${el.dataset.r}"][data-c="${ci}"]`);if(inp)inp.value=row[kk]}}bsum()});el.addEventListener('paste',pasteBulk)});
  c.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{bulk.rows.splice(+b.dataset.del,1);if(!bulk.rows.length)bulk.rows.push({...S[k].def()});drawBulk()});
  $('badd').onclick=()=>{const d=S[k].def();for(let i=0;i<10;i++)bulk.rows.push({...d});drawBulk()};
  $('bsave').onclick=saveBulk;bsum()}
@@ -374,6 +379,7 @@ function pasteBulk(e){const text=(e.clipboardData||window.clipboardData)?.getDat
  const lines=text.replace(/\r/g,'').split('\n').filter((l,i,a)=>l.trim()!==''||i<a.length-1).filter(l=>l.trim()!=='');
  const miss=[];lines.forEach((line,i)=>{const r=r0+i;while(bulk.rows.length<=r)bulk.rows.push({...S[k].def()});
   line.split('\t').forEach((cell,j)=>{const f=fs[c0+j];if(!f)return;const v=toVal(f,cell);if(cell.trim()&&!v)miss.push([r,c0+j]);bulk.rows[r][f[0]]=v})});
+ if(k==='txns')bulk.rows.forEach(row=>{if(row.gross!==''&&row.gross!=null&&(row.net===''||row.net==null))vatFill(row)});
  drawBulk();miss.forEach(([r,c])=>$('card').querySelector(`[data-r="${r}"][data-c="${c}"]`)?.closest('td').classList.add('miss'));if(miss.length)$('berr').textContent=`${miss.length} pasted value${miss.length===1?' was':'s were'} not recognised (for example an unknown project or category) and left blank. They're marked in red: pick the right option there.`}
 async function saveBulk(){const {k}=bulk;const fs=bulkFields(k);const todo=bulk.rows.map((r,i)=>[i,r]).filter(([,r])=>filled(k,r));
  if(!todo.length){$('berr').textContent='Nothing to save yet.';return}
@@ -454,6 +460,7 @@ async function fillRow(pid){const days=weekDays();const first=D.plan.get(planId(
 const ALIAS={name:['fullname','worker','employee','company','supplier','projectname'],rate:['hourlyrate','hourlycost','costperhour','rateperhour','hourly'],phone:['mobile','tel','telephone','phoneno','contactnumber'],role:['position','type'],trade:['skill','job','occupation'],
  email:['emailaddress','mail'],contact:['contactperson'],vatno:['vat','vatnumber'],code:['projectcode','ref','jobno'],net:['amount','netamount'],kind:['type'],party:['supplier','client'],desc:['description','details'],person:['worker','employee','name'],
  tin:['in','timein','start'],tout:['out','timeout','finish'],title:['task'],owner:['assignedto','assignee'],item:['material','tool','description']};
+ALIAS.gross=['gross','grossamount','total','totalamount','amountincvat','totalincvat','incvat'];ALIAS.vatrate=['vatrate','vat%','vatpercent'];
 const norm=x=>String(x??'').toLowerCase().replace(/[^a-z0-9]/g,'');
 let XLSXp=null;const loadXLSX=()=>XLSXp||(XLSXp=new Promise((ok,no)=>{if(window.XLSX)return ok(window.XLSX);const sc=document.createElement('script');sc.src='vendor/xlsx.full.min.js';sc.onload=()=>ok(window.XLSX);sc.onerror=()=>{XLSXp=null;no(new Error('lib'))};document.head.appendChild(sc)}));
 async function importFile(file){const k=view();const fs=bulkFields(k);
@@ -466,6 +473,7 @@ async function importFile(file){const k=view();const fs=bulkFields(k);
   const d=S[k].def();const miss=[];
   bulk={k,rows:body.map(()=>({...d}))};
   body.forEach((line,r)=>cols.forEach((c,j)=>{if(c<0)return;const f=fs[c];const raw=String(line[j]??'').trim();const v=toVal(f,raw);if(raw&&!v&&!(f[2]==='project'&&/^(internal|none|no project|-)/i.test(raw)))miss.push([r,c]);bulk.rows[r][f[0]]=v}));
+  if(k==='txns')bulk.rows.forEach(row=>{if(row.gross!==''&&row.gross!=null&&(row.net===''||row.net==null))vatFill(row)});
   ui.modal={k,bulk:1};$('card').classList.add('wide');drawBulk();$('dlg').classList.add('open');
   miss.forEach(([r,c])=>$('card').querySelector(`[data-r="${r}"][data-c="${c}"]`)?.closest('td').classList.add('miss'));
   const skipped=hasHead?grid[0].filter((_,i)=>map[i]<0&&String(grid[0][i]).trim()).map(String):[];
@@ -654,7 +662,8 @@ $('main').addEventListener('click',e=>{const a=e.target.closest('[data-pf]');if(
  const tr=e.target.closest('tr[data-id]');if(tr)openForm(tr.dataset.k||view(),tr.dataset.id)});
 $('main').addEventListener('keydown',e=>{if(e.key==='Enter'){const tr=e.target.closest('tr[data-id]');if(tr)openForm(tr.dataset.k||view(),tr.dataset.id)}});
 $('card').addEventListener('submit',save);
-$('card').addEventListener('input',calc);
+$('card').addEventListener('input',e=>{const t=e.target;if(ui.modal?.k==='txns'&&!ui.modal.bulk&&(t.id==='f_gross'||t.id==='f_vatrate')&&$('f_gross').value!==''){const {net,vat}=splitVat($('f_gross').value,$('f_vatrate').value||'18%');$('f_net').value=net.toFixed(2);$('f_vat').value=vat.toFixed(2)}calc()});
+$('card').addEventListener('change',e=>{if(ui.modal?.k==='txns'&&!ui.modal.bulk&&e.target.id==='f_vatrate')$('card').dispatchEvent(new Event('input',{bubbles:true}))});
 $('card').addEventListener('click',e=>{if(e.target.id==='mst2'){e.preventDefault();return statusForm()}if(e.target.id==='cancel')closeForm();if(e.target.id==='del')del()});
 $('dlg').addEventListener('click',e=>{if(e.target.id==='dlg')closeForm()});
 addEventListener('keydown',e=>{if(e.key==='Escape'&&ui.modal)closeForm()});
